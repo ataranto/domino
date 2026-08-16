@@ -12,7 +12,7 @@ let players =
         { Id = i
           Name = sprintf "Player %d" (i + 1) })
 
-let rules = Impl() :> Rules<State, Action>
+let rules = SimpleRules.rules
 
 [<Fact>]
 let ``playing tile (5, 5) should score 10 points`` () =

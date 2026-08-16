@@ -272,31 +272,29 @@ let evolve: Evolve =
                 findNextActive playing.Tiles newBoard playersWithPlayedTile player 0
         | _ -> failwithf "Unexpected event %A in state %A" event state
 
-type Impl() =
-    interface Rules<State, Action> with
-        member _.start players =
-            let state = Waiting []
-            let actions = (players |> List.map AddPlayer) @ [ StartGame ]
+let rules: Rules<State, Action> =
+    { start = fun players ->
+        let state = Waiting []
+        let actions = (players |> List.map AddPlayer) @ [ StartGame ]
 
-            let folder result action =
-                match result with
-                | Error err -> Error err
-                | Ok st ->
-                    match decide action st with
-                    | Error _ -> Error "bad list of players"
-                    | Ok events -> Ok((st, events) ||> List.fold evolve)
+        let folder result action =
+            match result with
+            | Error err -> Error err
+            | Ok st ->
+                match decide action st with
+                | Error _ -> Error "bad list of players"
+                | Ok events -> Ok((st, events) ||> List.fold evolve)
 
-            (Ok state, actions) ||> List.fold folder
+        (Ok state, actions) ||> List.fold folder
 
-        member _.actions state =
-            match state with
-            | Waiting _ -> [ StartGame ]
-            | Starting _ -> []
-            | Playing playing ->
-                validActionsFor playing.Active playing.Board playing.Players
-            | Finished -> []
+      actions = function
+        | Waiting _ -> [ StartGame ]
+        | Starting _ -> []
+        | Playing playing ->
+            validActionsFor playing.Active playing.Board playing.Players
+        | Finished -> []
 
-        member _.play action state =
-            match state |> decide action with
-            | Error _ -> Error "Invalid action"
-            | Ok events -> Ok((state, events) ||> List.fold evolve)
+      play = fun action state ->
+        match state |> decide action with
+        | Error _ -> Error "Invalid action"
+        | Ok events -> Ok((state, events) ||> List.fold evolve) }
