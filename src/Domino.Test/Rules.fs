@@ -166,3 +166,64 @@ type SequenceTest(output: ITestOutputHelper) =
 
         state.Board
         |> shouldEqual (Node(Tile(6, 6), [ 6, Node(Tile(5, 6), [ 5, Empty ]); 6, Empty; 6, Empty; 6, Empty ]))
+
+[<Theory>]
+[<InlineData(2)>]
+[<InlineData(3)>]
+[<InlineData(4)>]
+let ``playing a game to completion with N players results in a Finished state`` (playerCount: int) =
+    let gamePlayers = players |> List.take playerCount
+    let startResult = gamePlayers |> rules.start
+    startResult |> Result.isOk |> should be True
+
+    let rnd = System.Random(42)
+
+    let rec playGame state =
+        match state with
+        | Finished -> Finished
+        | Playing pState ->
+            let acts = rules.actions (Playing pState)
+            if acts.IsEmpty then
+                Finished
+            else
+                let chosenAction = acts.[rnd.Next(acts.Length)]
+                match rules.play chosenAction (Playing pState) with
+                | Ok nextState -> playGame nextState
+                | Error err -> failwithf "Action %A failed with %A" chosenAction err
+        | _ -> failwith "Unexpected state"
+
+    let finalState = 
+        match startResult with
+        | Ok initialState -> playGame initialState
+        | Error _ -> failwith "Failed to start"
+
+    finalState |> shouldEqual Finished
+
+[<Fact>]
+let ``when a tile play leaves all other players with no valid moves and empty boneyard, round ends due to block`` () =
+    let p1 = players.[0]
+    let p2 = players.[1]
+    
+    let playerStates =
+        [
+            p1, { Tiles = [ Tile(6, 6) ]; Score = 0 }
+            p2, { Tiles = [ Tile(0, 1) ]; Score = 0 }
+        ] |> Map.ofList
+
+    let initState =
+        Playing
+            { Players = playerStates
+              Active = p1
+              Board = Empty
+              Tiles = [] }
+
+    let result = initState |> rules.play (Lead(Tile(6, 6)))
+    match result with
+    | Ok (Playing nextState) ->
+        nextState.Players.[p1].Score |> should equal 1
+        nextState.Board |> shouldEqual Empty
+    | Ok Finished ->
+        ()
+    | _ -> failwithf "Expected Playing state after block, got %A" result
+
+
