@@ -15,6 +15,25 @@ let players =
 let rules = Impl() :> Rules<State, Action>
 
 [<Fact>]
+let ``playing tile (5, 5) should score 10 points`` () =
+    let initState =
+        let players = players |> List.take 2
+        let hands, boneyard = tiles |> Set.toList |> deal players
+        let playerStates = hands |> Map.map (fun _ tiles -> { Tiles = Tile(5, 5) :: tiles; Score = 0 })
+        Playing
+            { Players = playerStates
+              Active = players |> List.head
+              Board = Empty
+              Tiles = boneyard }
+
+    let result = initState |> rules.play (Lead(Tile(5, 5)))
+    match result with
+    | Ok (Playing s) ->
+        let playerState = s.Players.[players |> List.head]
+        playerState.Score |> should equal 10
+    | _ -> failwith "Expected Playing state"
+
+[<Fact>]
 let ``tile set should contain 28 tiles`` () = tiles |> Set.count |> shouldEqual 28
 
 type ``tile weight``() =

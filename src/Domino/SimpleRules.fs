@@ -47,6 +47,28 @@ let weight =
 
 let tilePipSum (Tile(x, y)) = x + y
 
+let boardScore (board: Tree) =
+    let rec collectOpenEnds =
+        function
+        | Empty -> []
+        | Node(Tile(x, y), edges') ->
+            let emptyEdges = edges' |> List.filter (fun (_, tree) -> tree = Empty)
+            let subEdges = edges' |> List.collect (fun (_, tree) -> tree |> collectOpenEnds)
+            
+            if emptyEdges.IsEmpty then
+                subEdges
+            else
+                let effectiveEmptyEdges = 
+                    if x = y && emptyEdges.Length > 2 then emptyEdges |> List.take 2 
+                    else emptyEdges
+                
+                let localValues = effectiveEmptyEdges |> List.map fst
+                localValues @ subEdges
+
+    let ends = collectOpenEnds board
+    let sum = List.sum ends
+    if sum % 5 = 0 then sum else 0
+
 let shuffle xs =
     let random = System.Random()
     List.sortBy (fun _ -> random.Next()) xs
@@ -154,13 +176,15 @@ let evolve: Evolve =
                 match action with
                 | Lead t -> t
                 | Attach(t, _) -> t
+                | AddPlayer _
+                | StartGame -> failwith "Invalid action"
 
             let newBoard =
                 match action with
                 | Lead t ->
                     match t with
                     | Tile(x, y) when x = y -> Node(t, x |> List.replicate 4 |> List.map (fun v -> v, Empty))
-                    | _ -> Node(t, t |> Tile.values |> List.map (fun v -> v, Empty))
+                    | Tile(x, y) -> Node(t, t |> Tile.values |> List.map (fun v -> v, Empty))
                 | Attach(t, target) ->
                     let intersect es (Tile(x, y)) =
                         es |> List.pick (fun (v, _) -> if v = x || v = y then Some v else None)
@@ -175,10 +199,14 @@ let evolve: Evolve =
                             |> fun value -> Node(nd, (value |> create) :: (es |> List.remove (value, Empty)))
                         | Node(nd, es) -> Node(nd, es |> List.map (fun (v, tree) -> v, tree |> loop))
                     playing.Board |> loop
+                | AddPlayer _
+                | StartGame -> failwith "Invalid action"
+
+            let points = boardScore newBoard
 
             let updatedPlayerState =
                 let ps = playing.Players.[player]
-                { ps with Tiles = ps.Tiles |> List.remove tile }
+                { ps with Tiles = ps.Tiles |> List.remove tile; Score = ps.Score + points }
 
             let playersWithPlayedTile =
                 Map.add player updatedPlayerState playing.Players
