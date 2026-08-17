@@ -7,20 +7,17 @@ type Action =
     | Attach of Tile * Tile
 
 type Event =
-    | GameStarted of Player list
     | PlayerAdded of Player
-    | RoundStarted
-    | TilePlayed of Player * Action
+    | GameStarted of Player list
+    | TileLed of Player * Tile
+    | TileAttached of Player * Tile * Tile
 
 type Error = unit
 
 type State =
     | Waiting of Player list
-    | Starting of Starting
     | Playing of Playing
     | Finished
-
-and Starting = { Players: Map<Player, PlayerState> }
 
 and Playing =
     { Players: Map<Player, PlayerState>
@@ -123,13 +120,19 @@ let decide: Decide =
             else Ok [ PlayerAdded player ]
         | Waiting players, StartGame ->
             if List.length players >= 2 && List.length players <= 4 then
-                Ok [ GameStarted players; RoundStarted ]
+                Ok [ GameStarted players ]
             else
                 Error ()
-        | Playing playing, (Lead _ | Attach _) ->
+        | Playing playing, Lead tile ->
             let actions = validActionsFor playing.Active playing.Board playing.Players
-            if List.contains action actions then
-                Ok [ TilePlayed(playing.Active, action) ]
+            if List.contains (Lead tile) actions then
+                Ok [ TileLed(playing.Active, tile) ]
+            else
+                Error ()
+        | Playing playing, Attach(tile, target) ->
+            let actions = validActionsFor playing.Active playing.Board playing.Players
+            if List.contains (Attach(tile, target)) actions then
+                Ok [ TileAttached(playing.Active, tile, target) ]
             else
                 Error ()
         | _ -> Error ()
@@ -163,29 +166,16 @@ let evolve: Evolve =
         match state, event with
         | Waiting players, PlayerAdded player -> Waiting(player :: players)
         | Waiting _, GameStarted pList ->
-            Starting { Players = pList |> List.map (fun p -> p, { Tiles = []; Score = 0 }) |> Map.ofList }
-        | Starting _, GameStarted pList ->
-            Starting { Players = pList |> List.map (fun p -> p, { Tiles = []; Score = 0 }) |> Map.ofList }
-        | Waiting ps, RoundStarted ->
-            let players = ps |> List.map (fun p -> p, { Tiles = []; Score = 0 }) |> Map.ofList
+            let players = pList |> List.map (fun p -> p, { Tiles = []; Score = 0 }) |> Map.ofList
             startNewRound players
-        | Starting s, RoundStarted ->
-            startNewRound s.Players
-        | Playing playing, TilePlayed(player, action) ->
-            let tile =
-                match action with
-                | Lead t -> t
-                | Attach(t, _) -> t
-                | AddPlayer _
-                | StartGame -> failwith "Invalid action"
-
+        | Playing playing, (TileLed(player, tile) | TileAttached(player, tile, _)) ->
             let newBoard =
-                match action with
-                | Lead t ->
+                match event with
+                | TileLed(_, t) ->
                     match t with
                     | Tile(x, y) when x = y -> Node(t, x |> List.replicate 4 |> List.map (fun v -> v, Empty))
                     | Tile(x, y) -> Node(t, t |> Tile.values |> List.map (fun v -> v, Empty))
-                | Attach(t, target) ->
+                | TileAttached(_, t, target) ->
                     let intersect es (Tile(x, y)) =
                         es |> List.pick (fun (v, _) -> if v = x || v = y then Some v else None)
                     let create value =
@@ -199,8 +189,7 @@ let evolve: Evolve =
                             |> fun value -> Node(nd, (value |> create) :: (es |> List.remove (value, Empty)))
                         | Node(nd, es) -> Node(nd, es |> List.map (fun (v, tree) -> v, tree |> loop))
                     playing.Board |> loop
-                | AddPlayer _
-                | StartGame -> failwith "Invalid action"
+                | _ -> failwith "Unexpected event"
 
             let points = boardScore newBoard
 
@@ -289,7 +278,6 @@ let rules: Rules<State, Action> =
 
       actions = function
         | Waiting _ -> [ StartGame ]
-        | Starting _ -> []
         | Playing playing ->
             validActionsFor playing.Active playing.Board playing.Players
         | Finished -> []

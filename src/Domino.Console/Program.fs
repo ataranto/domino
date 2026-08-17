@@ -19,7 +19,6 @@ let actionScore action (state: Playing) =
             |> List.sumBy tilePipSum
         roundScore
     | Ok (Waiting _)
-    | Ok (Starting _)
     | Error _ -> 0
 
 let printBoardAndScores (state: Playing) =
