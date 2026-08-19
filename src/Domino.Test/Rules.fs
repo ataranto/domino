@@ -6,8 +6,6 @@ open FsUnitTyped
 open Domino
 open Domino.SimpleRules
 
-(*
-
 let players =
     [ 0..3 ]
     |> List.map (fun i ->
@@ -21,17 +19,24 @@ let ``playing tile (5, 5) should score 10 points`` () =
     let initState =
         let players = players |> List.take 2
         let hands, boneyard = tiles |> Set.toList |> deal players
-        let playerStates = hands |> Map.map (fun _ tiles -> { Tiles = Tile(5, 5) :: tiles; Score = 0 })
+
+        let playerStates =
+            hands
+            |> Map.toList
+            |> List.map (fun (p, tiles) ->
+                p, { Tiles = Tile(5, 5) :: tiles
+                     Score = 0 })
+
         Playing
             { Players = playerStates
-              Active = players |> List.head
               Board = Empty
               Tiles = boneyard }
 
     let result = initState |> rules.play (Lead(Tile(5, 5)))
+
     match result with
-    | Ok (Playing s) ->
-        let playerState = s.Players.[players |> List.head]
+    | Ok(Playing s) ->
+        let playerState = s.Players |> List.find (fun (p, _) -> p = (players |> List.head)) |> snd
         playerState.Score |> should equal 10
     | _ -> failwith "Expected Playing state"
 
@@ -74,7 +79,7 @@ type ``start initial state``(output: ITestOutputHelper) =
 
     let state =
         match result with
-        | Ok (Playing s) -> s
+        | Ok(Playing s) -> s
         | Ok _ -> failwith "Expected Playing state"
         | Error err -> failwithf "Expected Ok but got Error: %A" err
 
@@ -83,12 +88,12 @@ type ``start initial state``(output: ITestOutputHelper) =
 
     [<Fact>]
     let ``should add each player`` () =
-        state.Players |> Map.count |> shouldEqual playerCount
+        state.Players |> List.length |> shouldEqual playerCount
 
     [<Fact>]
     let ``should give each player 7 tiles`` () =
         state.Players
-        |> Map.forall (fun _ playerState -> playerState.Tiles.Length = 7)
+        |> List.forall (fun (_, playerState) -> playerState.Tiles.Length = 7)
         |> should be True
 
     [<Fact>]
@@ -96,13 +101,11 @@ type ``start initial state``(output: ITestOutputHelper) =
 
     [<Fact>]
     let ``should set the Active player based on the tile with the highest weight`` () =
+        let _, activePs = state.Players.Head
         let maxWeight =
-            state.Players
-            |> Map.find state.Active
-            |> fun ps -> ps.Tiles |> List.map weight |> List.max
+            activePs.Tiles |> List.map weight |> List.max
 
         state.Players
-        |> Map.toList
         |> List.collect (fun (_, ps) -> ps.Tiles)
         |> List.forall (fun tile -> tile |> weight <= maxWeight)
         |> should be True
@@ -119,11 +122,10 @@ type SequenceTest(output: ITestOutputHelper) =
         let hands, boneyard =
             tiles |> Set.toList |> List.sortByDescending weight |> deal players
 
-        let playerStates = hands |> Map.map (fun _ tiles -> { Tiles = tiles; Score = 0 })
+        let playerStates = hands |> Map.toList |> List.map (fun (p, tiles) -> p, { Tiles = tiles; Score = 0 })
 
         Playing
             { Players = playerStates
-              Active = players |> List.head
               Board = Empty
               Tiles = boneyard }
 
@@ -145,11 +147,12 @@ type SequenceTest(output: ITestOutputHelper) =
 
         // check that tile was removed from player's hand
         state.Players
-        |> Map.find (players |> List.head)
+        |> List.head
+        |> snd
         |> fun ps -> ps.Tiles |> List.exists (fun tile -> tile = Tile(6, 6)) |> should be False
 
         // check that next player is active
-        state.Active |> shouldEqual (players |> List.item 1)
+        state.Players |> List.head |> fst |> shouldEqual (players |> List.item 1)
 
 
     [<Fact>]
@@ -185,10 +188,12 @@ let ``playing a game to completion with N players results in a Finished state`` 
         | Finished -> Finished
         | Playing pState ->
             let acts = rules.actions (Playing pState)
+
             if acts.IsEmpty then
                 Finished
             else
                 let chosenAction = acts.[rnd.Next(acts.Length)]
+
                 match rules.play chosenAction (Playing pState) with
                 | Ok nextState -> playGame nextState
                 | Error err -> failwithf "Action %A failed with %A" chosenAction err
@@ -207,25 +212,21 @@ let ``when a tile play leaves all other players with no valid moves and empty bo
     let p2 = players.[1]
 
     let playerStates =
-        [
-            p1, { Tiles = [ Tile(6, 6) ]; Score = 0 }
-            p2, { Tiles = [ Tile(0, 1) ]; Score = 0 }
-        ] |> Map.ofList
+        [ p1, { Tiles = [ Tile(6, 6) ]; Score = 0 }
+          p2, { Tiles = [ Tile(0, 1) ]; Score = 0 } ]
 
     let initState =
         Playing
             { Players = playerStates
-              Active = p1
               Board = Empty
               Tiles = [] }
 
     let result = initState |> rules.play (Lead(Tile(6, 6)))
-    match result with
-    | Ok (Playing nextState) ->
-        nextState.Players.[p1].Score |> should equal 1
-        nextState.Board |> shouldEqual Empty
-    | Ok Finished ->
-        ()
-    | _ -> failwithf "Expected Playing state after block, got %A" result
 
-*)
+    match result with
+    | Ok(Playing nextState) ->
+        let p1State = nextState.Players |> List.find (fun (p, _) -> p = p1) |> snd
+        p1State.Score |> should equal 1
+        nextState.Board |> shouldEqual Empty
+    | Ok Finished -> ()
+    | _ -> failwithf "Expected Playing state after block, got %A" result

@@ -20,10 +20,11 @@ type State =
     | Finished
 
 and Playing =
-    { Players: Map<Player, PlayerState>
-      Active: Player
+    { Players: (Player * PlayerState) list
       Board: Tree
       Tiles: Tile list }
+
+    member this.ActivePlayer = fst this.Players.Head
 
 type Decide = Action -> State -> Result<Event list, Error>
 type Evolve = State -> Event -> State
@@ -92,10 +93,10 @@ let deal (players: Player list) (tileList: Tile list) =
 
     hands, List.skip (List.length players * handSize) tileList
 
-let validActionsFor player board (players: Map<Player, PlayerState>) =
-    match Map.tryFind player players with
+let validActionsFor player board (players: (Player * PlayerState) list) =
+    match players |> List.tryFind (fun (p, _) -> p = player) with
     | None -> []
-    | Some ps ->
+    | Some (_, ps) ->
         match board with
         | Empty -> ps.Tiles |> List.maxBy weight |> Lead |> List.singleton
         | node ->
@@ -106,11 +107,6 @@ let validActionsFor player board (players: Map<Player, PlayerState>) =
                 | Tile(x, y) as tile, (target, value) when x = value || y = value -> Some(Attach(tile, target))
                 | _ -> None)
             |> List.distinct
-
-let nextPlayer current (players: Player list) =
-    match List.tryFindIndex ((=) current) players with
-    | Some idx -> players.[(idx + 1) % players.Length]
-    | None -> players.Head
 
 let decide: Decide =
     fun action state ->
@@ -124,40 +120,47 @@ let decide: Decide =
             else
                 Error ()
         | Playing playing, Lead tile ->
-            let actions = validActionsFor playing.Active playing.Board playing.Players
+            let active = playing.ActivePlayer
+            let actions = validActionsFor active playing.Board playing.Players
             if List.contains (Lead tile) actions then
-                Ok [ TileLed(playing.Active, tile) ]
+                Ok [ TileLed(active, tile) ]
             else
                 Error ()
         | Playing playing, Attach(tile, target) ->
-            let actions = validActionsFor playing.Active playing.Board playing.Players
+            let active = playing.ActivePlayer
+            let actions = validActionsFor active playing.Board playing.Players
             if List.contains (Attach(tile, target)) actions then
-                Ok [ TileAttached(playing.Active, tile, target) ]
+                Ok [ TileAttached(active, tile, target) ]
             else
                 Error ()
         | _ -> Error ()
 
-let startNewRound (players: Map<Player, PlayerState>) =
-    let pList = players |> Map.keys |> List.ofSeq
+let startNewRound (players: (Player * PlayerState) list) =
+    let pList = players |> List.map fst
     let hands, boneyard =
         tiles
         |> Set.toList
         |> shuffle
         |> deal pList
 
-    let nextPlayers =
+    let newPlayers =
         players
-        |> Map.map (fun p (ps: PlayerState) -> { Tiles = hands.[p]; Score = ps.Score })
+        |> List.map (fun (p, ps) -> p, { Tiles = hands.[p]; Score = ps.Score })
 
-    let active =
-        nextPlayers
-        |> Map.toList
-        |> List.maxBy (fun (_, (ps: PlayerState)) -> ps.Tiles |> List.map weight |> List.max)
-        |> fst
+    let active, _ =
+        newPlayers
+        |> List.maxBy (fun (_, ps) -> ps.Tiles |> List.map weight |> List.max)
+
+    let rec rotateToActive acc rest =
+        match rest with
+        | [] -> acc
+        | (p, ps) :: xs when p = active -> (p, ps) :: (acc @ xs)
+        | x :: xs -> rotateToActive (acc @ [x]) xs
+
+    let rotatedPlayers = rotateToActive [] newPlayers
 
     Playing
-        { Players = nextPlayers
-          Active = active
+        { Players = rotatedPlayers
           Board = Empty
           Tiles = boneyard }
 
@@ -166,7 +169,7 @@ let evolve: Evolve =
         match state, event with
         | Waiting players, PlayerAdded player -> Waiting(player :: players)
         | Waiting _, GameStarted pList ->
-            let players = pList |> List.map (fun p -> p, { Tiles = []; Score = 0 }) |> Map.ofList
+            let players = pList |> List.map (fun p -> p, { Tiles = []; Score = 0 })
             startNewRound players
         | Playing playing, (TileLed(player, tile) | TileAttached(player, tile, _)) ->
             let newBoard =
@@ -193,72 +196,66 @@ let evolve: Evolve =
 
             let points = boardScore newBoard
 
-            let updatedPlayerState =
-                let ps = playing.Players.[player]
-                { ps with Tiles = ps.Tiles |> List.remove tile; Score = ps.Score + points }
+            let active, ps = playing.Players.Head
+            let updatedPs = { ps with Tiles = ps.Tiles |> List.remove tile; Score = ps.Score + points }
+            let playersWithPlayedTile = (active, updatedPs) :: playing.Players.Tail
 
-            let playersWithPlayedTile =
-                Map.add player updatedPlayerState playing.Players
-
-            if updatedPlayerState.Tiles.IsEmpty then
+            if updatedPs.Tiles.IsEmpty then
                 let roundScore =
-                    playersWithPlayedTile
-                    |> Map.remove player
-                    |> Map.toList
+                    playing.Players.Tail
                     |> List.collect (fun (_, (ps: PlayerState)) -> ps.Tiles)
                     |> List.sumBy tilePipSum
 
                 let finalPlayers =
-                    playersWithPlayedTile
-                    |> Map.change player (Option.map (fun (ps: PlayerState) -> { ps with Score = ps.Score + roundScore }))
+                    (active, { updatedPs with Score = updatedPs.Score + roundScore }) :: playing.Players.Tail
 
-                if finalPlayers |> Map.exists (fun _ (ps: PlayerState) -> ps.Score >= 150) then
+                if finalPlayers |> List.exists (fun (_, (ps: PlayerState)) -> ps.Score >= 150) then
                     Finished
                 else
                     startNewRound finalPlayers
             else
-                let pList = playing.Players |> Map.keys |> List.ofSeq
-                let rec findNextActive currBoneyard currBoard currPlayers currActive checkedCount =
-                    if checkedCount >= pList.Length then
-                        let minPlayer =
-                            currPlayers
-                            |> Map.toList
+                let rec findNextActive (currBoneyard: Tile list) currBoard (players: (Player * PlayerState) list) checkedCount =
+                    if checkedCount >= List.length players then
+                        let minPlayer, _ =
+                            players
                             |> List.minBy (fun (_, (ps: PlayerState)) -> ps.Tiles |> List.sumBy tilePipSum)
-                            |> fst
+
                         let roundScore =
-                            currPlayers
-                            |> Map.remove minPlayer
-                            |> Map.toList
+                            players
+                            |> List.filter (fun (p, _) -> p <> minPlayer)
                             |> List.collect (fun (_, (ps: PlayerState)) -> ps.Tiles)
                             |> List.sumBy tilePipSum
 
                         let finalPlayers =
-                            currPlayers
-                            |> Map.change minPlayer (Option.map (fun (ps: PlayerState) -> { ps with Score = ps.Score + roundScore }))
+                            players
+                            |> List.map (fun (p, (ps: PlayerState)) ->
+                                if p = minPlayer then (p, { ps with Score = ps.Score + roundScore })
+                                else (p, ps))
 
-                        if finalPlayers |> Map.exists (fun _ (ps: PlayerState) -> ps.Score >= 150) then
+                        if finalPlayers |> List.exists (fun (_, (ps: PlayerState)) -> ps.Score >= 150) then
                             Finished
                         else
                             startNewRound finalPlayers
                     else
-                        let nextP = nextPlayer currActive pList
-                        let valid = validActionsFor nextP currBoard currPlayers
+                        let activeP, ps = players.Head
+                        let valid = validActionsFor activeP currBoard players
                         if not valid.IsEmpty then
                             Playing
-                                { Players = currPlayers
-                                  Active = nextP
+                                { Players = players
                                   Board = currBoard
                                   Tiles = currBoneyard }
                         else
                             match currBoneyard with
                             | drawn :: restBoneyard ->
-                                let updatedPState = currPlayers.[nextP]
-                                let updatedPlayers = Map.add nextP { updatedPState with Tiles = drawn :: updatedPState.Tiles } currPlayers
-                                findNextActive restBoneyard currBoard updatedPlayers nextP checkedCount
+                                let updatedPs = { ps with Tiles = drawn :: ps.Tiles }
+                                let updatedPlayers = (activeP, updatedPs) :: players.Tail
+                                findNextActive restBoneyard currBoard updatedPlayers checkedCount
                             | [] ->
-                                findNextActive currBoneyard currBoard currPlayers nextP (checkedCount + 1)
+                                let rotated = players.Tail @ [players.Head]
+                                findNextActive currBoneyard currBoard rotated (checkedCount + 1)
 
-                findNextActive playing.Tiles newBoard playersWithPlayedTile player 0
+                let initialRotated = playersWithPlayedTile.Tail @ [playersWithPlayedTile.Head]
+                findNextActive playing.Tiles newBoard initialRotated 0
         | _ -> failwithf "Unexpected event %A in state %A" event state
 
 let rules: Rules<State, Action> =
@@ -279,7 +276,7 @@ let rules: Rules<State, Action> =
       actions = function
         | Waiting _ -> [ StartGame ]
         | Playing playing ->
-            validActionsFor playing.Active playing.Board playing.Players
+            validActionsFor playing.ActivePlayer playing.Board playing.Players
         | Finished -> []
 
       play = fun action state ->

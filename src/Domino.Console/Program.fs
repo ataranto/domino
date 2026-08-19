@@ -7,14 +7,15 @@ let rules = SimpleRules.rules
 let tilePipSum (Tile(x, y)) = x + y
 
 let actionScore action (state: Playing) =
+    let activePlayer = state.ActivePlayer
     match rules.play action (Playing state) with
     | Ok (Playing nextState) ->
-        nextState.Players.[state.Active].Score - state.Players.[state.Active].Score
+        let nextActiveScore = nextState.Players |> List.find (fun (p, _) -> p = activePlayer) |> snd |> fun ps -> ps.Score
+        let currentScore = state.Players |> List.find (fun (p, _) -> p = activePlayer) |> snd |> fun ps -> ps.Score
+        nextActiveScore - currentScore
     | Ok Finished ->
         let roundScore =
-            state.Players
-            |> Map.remove state.Active
-            |> Map.toList
+            state.Players.Tail
             |> List.collect (fun (_, ps) -> ps.Tiles)
             |> List.sumBy tilePipSum
         roundScore
@@ -26,7 +27,7 @@ let printBoardAndScores (state: Playing) =
     printfn ""
 
     state.Players
-    |> Map.iter (fun player ps ->
+    |> List.iter (fun (player, ps) ->
         let tiles =
             ps.Tiles
             |> List.sortByDescending weight
@@ -38,7 +39,7 @@ let printBoardAndScores (state: Playing) =
     printfn ""
 
 let rec prompt state =
-    let player = state.Active
+    let activePlayer = state.ActivePlayer
     let actions = state |> Playing |> rules.actions
 
     actions
@@ -47,7 +48,7 @@ let rec prompt state =
         let score = actionScore action state
         printfn "[%d] [%02d] %A" index score action)
 
-    printf "%s Action: " player.Name
+    printf "%s Action: " activePlayer.Name
 
     match System.Console.ReadLine() |> System.Int32.TryParse with
     | true, c when c >= 0 && c < actions.Length -> actions |> List.item c
@@ -65,27 +66,27 @@ let rec run state =
         match state' with
         | Playing playing' -> run playing'
         | Finished ->
+            let activePlayer = state.ActivePlayer
             let finalScores =
                 match rules.play action (Playing state) with
                 | Ok Finished ->
                     let roundScore =
-                        state.Players
-                        |> Map.remove state.Active
-                        |> Map.toList
+                        state.Players.Tail
                         |> List.collect (fun (_, ps) -> ps.Tiles)
                         |> List.sumBy tilePipSum
                     state.Players
-                    |> Map.change state.Active (Option.map (fun ps -> { ps with Score = ps.Score + roundScore }))
+                    |> List.map (fun (p, ps) ->
+                        if p = activePlayer then (p, { ps with Score = ps.Score + roundScore })
+                        else (p, ps))
                 | _ -> state.Players
 
             printfn "\n=== GAME FINISHED ==="
             finalScores
-            |> Map.iter (fun player ps ->
+            |> List.iter (fun (player, ps) ->
                 printfn "[%03d] %s" ps.Score player.Name)
 
             let winner, winnerState =
                 finalScores
-                |> Map.toList
                 |> List.maxBy (fun (_, ps) -> ps.Score)
 
             printfn "\nWinner: %s with %d points!" winner.Name winnerState.Score
