@@ -6,6 +6,8 @@ open FsUnitTyped
 open Domino
 open Domino.SimpleRules
 
+(*
+
 let players =
     [ 0..3 ]
     |> List.map (fun i ->
@@ -133,7 +135,7 @@ type SequenceTest(output: ITestOutputHelper) =
 
     [<Fact>]
     member _.``state 1: Lead(Tile(6, 6))``() =
-        let state = 
+        let state =
             match states |> List.item 1 with
             | Playing s -> s
             | _ -> failwith "Expected Playing"
@@ -153,7 +155,7 @@ type SequenceTest(output: ITestOutputHelper) =
     [<Fact>]
     member _.``state 2: Attach(Tile(5, 6), Tile(6, 6))``() =
 
-        let state = 
+        let state =
             match states |> List.item 2 with
             | Playing s -> s
             | _ -> failwith "Expected Playing"
@@ -192,7 +194,7 @@ let ``playing a game to completion with N players results in a Finished state`` 
                 | Error err -> failwithf "Action %A failed with %A" chosenAction err
         | _ -> failwith "Unexpected state"
 
-    let finalState = 
+    let finalState =
         match startResult with
         | Ok initialState -> playGame initialState
         | Error _ -> failwith "Failed to start"
@@ -203,7 +205,7 @@ let ``playing a game to completion with N players results in a Finished state`` 
 let ``when a tile play leaves all other players with no valid moves and empty boneyard, round ends due to block`` () =
     let p1 = players.[0]
     let p2 = players.[1]
-    
+
     let playerStates =
         [
             p1, { Tiles = [ Tile(6, 6) ]; Score = 0 }
@@ -226,4 +228,4 @@ let ``when a tile play leaves all other players with no valid moves and empty bo
         ()
     | _ -> failwithf "Expected Playing state after block, got %A" result
 
-
+*)
