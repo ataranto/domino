@@ -38,7 +38,7 @@ let printBoardAndScores (state: Playing) =
         printfn "[%03d] %s %s" ps.Score player.Name tiles)
     printfn ""
 
-let rec prompt state =
+let rec prompt (state: Playing) =
     let activePlayer = state.ActivePlayer
     let actions = state |> Playing |> rules.actions
 
