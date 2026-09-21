@@ -1,7 +1,7 @@
 # Dominoes Game Refactor: Progress Review & Completion Plan
 
-**Date:** September 2026  
-**Target Platform:** .NET 10 (`net10.0`), F#  
+**Date:** September 2026
+**Target Platform:** .NET 10 (`net10.0`), F#
 **Branch:** `refactor-gemini`
 
 ---
@@ -66,7 +66,6 @@ While the core game functions end-to-end, several architectural deficiencies, ru
   - Tile pip summation logic (`tilePipSum`) is duplicated between `Program.fs` and `SimpleRules.fs`.
 
 ### 2.4 Code Hygiene & F# Idioms
-- `Types.fs` shadows the global `List` module with `module List = let rec remove ...`, which is non-tail-recursive and pollutes standard list functions.
 - `type Error = unit` provides zero context when an action fails.
 - Untracked file `src/Domino.Test/SimpleRules.fs` exists in the repository with duplicated tests.
 - `Game.fs` is a trivial 5-line passthrough that adds minimal value unless expanded into a proper workflow engine.
@@ -178,21 +177,7 @@ While the core game functions end-to-end, several architectural deficiencies, ru
 
 ### Phase 4: Idiomatic F# Polish & Test Hardening
 
-1. **Clean Up `Types.fs`:**
-   - Replace the shadowed `module List` with a safe extension (e.g., `List.removeOne` or `List.removeFirst`) using tail recursion:
-     ```fsharp
-     module List =
-         let removeFirst predicate list =
-             let rec loop acc = function
-                 | [] -> List.rev acc
-                 | x :: xs when predicate x -> List.rev acc @ xs
-                 | x :: xs -> loop (x :: acc) xs
-             loop [] list
-     ```
-2. **Clean Repository State:**
-   - Track or remove `src/Domino.Test/SimpleRules.fs`.
-   - Ensure clean build with zero warnings under standard compilation.
-3. **Add Property-Based Tests (`FsCheck`):**
+1. **Add Property-Based Tests (`FsCheck`):**
    - Invariant 1: Total tiles across all players' hands + boneyard + board always equals 28.
    - Invariant 2: A round always terminates (either via empty hand or block).
    - Invariant 3: `evolve` is idempotent and deterministic given the same event sequence.

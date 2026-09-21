@@ -1,11 +1,14 @@
 namespace Domino
 
 module List =
-    let rec remove value =
-        function
-        | [] -> []
-        | x :: xs when x = value -> xs
-        | x :: xs -> x :: remove value xs
+    let removeFirst value list =
+        let rec loop acc =
+            function
+            | [] -> List.rev acc
+            | x :: xs when value = x -> List.rev acc @ xs
+            | x :: xs -> loop (x :: acc) xs
+
+        list |> loop []
 
 type Tile = Tile of int * int
 

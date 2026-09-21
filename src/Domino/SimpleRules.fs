@@ -190,7 +190,7 @@ let evolve: Evolve =
                         es |> List.pick (fun (v, _) -> if v = x || v = y then Some v else None)
 
                     let create value =
-                        value, Node(t, t |> Tile.values |> List.remove value |> Tree.empty)
+                        value, Node(t, t |> Tile.values |> List.removeFirst value |> Tree.empty)
 
                     let rec loop =
                         function
@@ -198,7 +198,7 @@ let evolve: Evolve =
                         | Node(nd, es) when nd = target ->
                             t
                             |> intersect es
-                            |> fun value -> Node(nd, (value |> create) :: (es |> List.remove (value, Empty)))
+                            |> fun value -> Node(nd, (value |> create) :: (es |> List.removeFirst (value, Empty)))
                         | Node(nd, es) -> Node(nd, es |> List.map (fun (v, tree) -> v, tree |> loop))
 
                     playing.Board |> loop
@@ -210,7 +210,7 @@ let evolve: Evolve =
 
             let updatedPs =
                 { ps with
-                    Tiles = ps.Tiles |> List.remove tile
+                    Tiles = ps.Tiles |> List.removeFirst tile
                     Score = ps.Score + points
                 }
 
