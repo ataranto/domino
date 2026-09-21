@@ -8,9 +8,11 @@ open Domino.SimpleRules
 let state = Waiting { Players = Set.empty }
 
 let actions =
-    [ AddPlayer { Id = 1; Name = "Alice" }
-      AddPlayer { Id = 2; Name = "Bob" }
-      StartGame ]
+    [
+        AddPlayer { Id = 1; Name = "Alice" }
+        AddPlayer { Id = 2; Name = "Bob" }
+        StartGame
+    ]
 
 let result =
     (state, actions)

@@ -9,8 +9,10 @@ open Domino.SimpleRules
 let players =
     [ 0..3 ]
     |> List.map (fun i ->
-        { Id = i
-          Name = sprintf "Player %d" (i + 1) })
+        {
+            Id = i
+            Name = sprintf "Player %d" (i + 1)
+        })
 
 let rules = SimpleRules.rules
 
@@ -24,19 +26,26 @@ let ``playing tile (5, 5) should score 10 points`` () =
             hands
             |> Map.toList
             |> List.map (fun (p, tiles) ->
-                p, { Tiles = Tile(5, 5) :: tiles
-                     Score = 0 })
+                p,
+                {
+                    Tiles = Tile(5, 5) :: tiles
+                    Score = 0
+                })
 
         Playing
-            { Players = playerStates
-              Board = Empty
-              Tiles = boneyard }
+            {
+                Players = playerStates
+                Board = Empty
+                Tiles = boneyard
+            }
 
     let result = initState |> rules.play (Lead(Tile(5, 5)))
 
     match result with
     | Ok(Playing s) ->
-        let playerState = s.Players |> List.find (fun (p, _) -> p = (players |> List.head)) |> snd
+        let playerState =
+            s.Players |> List.find (fun (p, _) -> p = (players |> List.head)) |> snd
+
         playerState.Score |> should equal 10
     | _ -> failwith "Expected Playing state"
 
@@ -102,8 +111,7 @@ type ``start initial state``(output: ITestOutputHelper) =
     [<Fact>]
     let ``should set the Active player based on the tile with the highest weight`` () =
         let _, activePs = state.Players.Head
-        let maxWeight =
-            activePs.Tiles |> List.map weight |> List.max
+        let maxWeight = activePs.Tiles |> List.map weight |> List.max
 
         state.Players
         |> List.collect (fun (_, ps) -> ps.Tiles)
@@ -122,12 +130,17 @@ type SequenceTest(output: ITestOutputHelper) =
         let hands, boneyard =
             tiles |> Set.toList |> List.sortByDescending weight |> deal players
 
-        let playerStates = hands |> Map.toList |> List.map (fun (p, tiles) -> p, { Tiles = tiles; Score = 0 })
+        let playerStates =
+            hands
+            |> Map.toList
+            |> List.map (fun (p, tiles) -> p, { Tiles = tiles; Score = 0 })
 
         Playing
-            { Players = playerStates
-              Board = Empty
-              Tiles = boneyard }
+            {
+                Players = playerStates
+                Board = Empty
+                Tiles = boneyard
+            }
 
     let actions = [ Lead(Tile(6, 6)); Attach(Tile(5, 6), Tile(6, 6)) ]
 
@@ -212,14 +225,18 @@ let ``when a tile play leaves all other players with no valid moves and empty bo
     let p2 = players.[1]
 
     let playerStates =
-        [ p1, { Tiles = [ Tile(6, 6) ]; Score = 0 }
-          p2, { Tiles = [ Tile(0, 1) ]; Score = 0 } ]
+        [
+            p1, { Tiles = [ Tile(6, 6) ]; Score = 0 }
+            p2, { Tiles = [ Tile(0, 1) ]; Score = 0 }
+        ]
 
     let initState =
         Playing
-            { Players = playerStates
-              Board = Empty
-              Tiles = [] }
+            {
+                Players = playerStates
+                Board = Empty
+                Tiles = []
+            }
 
     let result = initState |> rules.play (Lead(Tile(6, 6)))
 

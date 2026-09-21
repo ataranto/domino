@@ -8,18 +8,30 @@ let tilePipSum (Tile(x, y)) = x + y
 
 let actionScore action (state: Playing) =
     let activePlayer = state.ActivePlayer
+
     match rules.play action (Playing state) with
-    | Ok (Playing nextState) ->
-        let nextActiveScore = nextState.Players |> List.find (fun (p, _) -> p = activePlayer) |> snd |> fun ps -> ps.Score
-        let currentScore = state.Players |> List.find (fun (p, _) -> p = activePlayer) |> snd |> fun ps -> ps.Score
+    | Ok(Playing nextState) ->
+        let nextActiveScore =
+            nextState.Players
+            |> List.find (fun (p, _) -> p = activePlayer)
+            |> snd
+            |> fun ps -> ps.Score
+
+        let currentScore =
+            state.Players
+            |> List.find (fun (p, _) -> p = activePlayer)
+            |> snd
+            |> fun ps -> ps.Score
+
         nextActiveScore - currentScore
     | Ok Finished ->
         let roundScore =
             state.Players.Tail
             |> List.collect (fun (_, ps) -> ps.Tiles)
             |> List.sumBy tilePipSum
+
         roundScore
-    | Ok (Waiting _)
+    | Ok(Waiting _)
     | Error _ -> 0
 
 let printBoardAndScores (state: Playing) =
@@ -36,6 +48,7 @@ let printBoardAndScores (state: Playing) =
             |> System.String.Concat
 
         printfn "[%03d] %s %s" ps.Score player.Name tiles)
+
     printfn ""
 
 let rec prompt (state: Playing) =
@@ -58,8 +71,9 @@ let rec run state =
     printBoardAndScores state
 
     let action = prompt state
+
     match state |> Playing |> rules.play action with
-    | Error err -> 
+    | Error err ->
         printfn "Error: %A" err
         run state
     | Ok state' ->
@@ -67,6 +81,7 @@ let rec run state =
         | Playing playing' -> run playing'
         | Finished ->
             let activePlayer = state.ActivePlayer
+
             let finalScores =
                 match rules.play action (Playing state) with
                 | Ok Finished ->
@@ -74,20 +89,24 @@ let rec run state =
                         state.Players.Tail
                         |> List.collect (fun (_, ps) -> ps.Tiles)
                         |> List.sumBy tilePipSum
+
                     state.Players
                     |> List.map (fun (p, ps) ->
-                        if p = activePlayer then (p, { ps with Score = ps.Score + roundScore })
-                        else (p, ps))
+                        if p = activePlayer then
+                            (p,
+                             { ps with
+                                 Score = ps.Score + roundScore
+                             })
+                        else
+                            (p, ps))
                 | _ -> state.Players
 
             printfn "\n=== GAME FINISHED ==="
-            finalScores
-            |> List.iter (fun (player, ps) ->
-                printfn "[%03d] %s" ps.Score player.Name)
 
-            let winner, winnerState =
-                finalScores
-                |> List.maxBy (fun (_, ps) -> ps.Score)
+            finalScores
+            |> List.iter (fun (player, ps) -> printfn "[%03d] %s" ps.Score player.Name)
+
+            let winner, winnerState = finalScores |> List.maxBy (fun (_, ps) -> ps.Score)
 
             printfn "\nWinner: %s with %d points!" winner.Name winnerState.Score
         | _ -> printfn "Unexpected state"
