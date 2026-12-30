@@ -6,18 +6,34 @@ type Action =
     | Lead of Tile
     | Attach of Tile * Tile
 
+type DomainError =
+    | InvalidPlayerCount of int
+    | DuplicatePlayerId of int
+    | NotPlayerTurn of expected: Player * actual: Player
+    | InvalidMove of Action
+    | GameAlreadyFinished
+    | InvalidStateForAction of Action
+
+type GameResult =
+    {
+        Winner: Player
+        Scores: (Player * int) list
+    }
+
 type Event =
     | PlayerAdded of Player
     | GameStarted of Player list
-    | TileLed of Player * Tile
-    | TileAttached of Player * Tile * Tile
-
-type Error = unit
+    | RoundStarted of Hands: (Player * Tile list) list * Boneyard: Tile list
+    | TilePlayed of Player * Action * BoardScore: int
+    | TileDrawn of Player * Tile
+    | TurnPassed of Player
+    | RoundEnded of Winner: Player option * PointsAwarded: (Player * int) list
+    | GameWon of GameResult
 
 type State =
     | Waiting of Player list
     | Playing of Playing
-    | Finished
+    | Finished of GameResult
 
 and Playing =
     {
@@ -28,282 +44,325 @@ and Playing =
 
     member this.ActivePlayer = fst this.Players.Head
 
-type Decide = Action -> State -> Result<Event list, Error>
+type Decide = Action -> State -> Result<Event list, DomainError>
 type Evolve = State -> Event -> State
 
 let handSize = 7
+let winningScore = 150
 
 let tiles =
     let maxValue = 6
 
-    [
+    set [
         for x in 0..maxValue do
             for y in x..maxValue do
                 Tile(x, y)
     ]
-    |> set
 
-let weight =
-    function
-    | Tile(x, y) -> x = y, x + y, max x y
-
-let tilePipSum (Tile(x, y)) = x + y
-
-let boardScore (board: Tree) =
-    let rec collectOpenEnds =
-        function
-        | Empty -> []
-        | Node(Tile(x, y), edges') ->
-            let emptyEdges = edges' |> List.filter (fun (_, tree) -> tree = Empty)
-            let subEdges = edges' |> List.collect (fun (_, tree) -> tree |> collectOpenEnds)
-
-            if emptyEdges.IsEmpty then
-                subEdges
-            else
-                let effectiveEmptyEdges =
-                    if x = y && emptyEdges.Length > 2 then
-                        emptyEdges |> List.take 2
-                    else
-                        emptyEdges
-
-                let localValues = effectiveEmptyEdges |> List.map fst
-                localValues @ subEdges
-
-    let ends = collectOpenEnds board
-    let sum = List.sum ends
-    if sum % 5 = 0 then sum else 0
+let weight = Tile.weight
+let tilePipSum = Tile.pipSum
 
 let shuffle xs =
     let random = System.Random()
     List.sortBy (fun _ -> random.Next()) xs
 
-let edges board =
-    let rec loop result =
-        function
-        | Empty -> result
-        | Node(tile, edges') ->
-            edges'
-            |> List.collect (function
-                | value, Empty -> (tile, value) :: result
-                | _, tree -> tree |> loop result)
-
-    board |> loop List.empty
-
 let deal (players: Player list) (tileList: Tile list) =
+    let count = List.length players
+
     let hands =
         tileList
         |> List.chunkBySize handSize
-        |> List.take (players |> List.length)
+        |> List.take count
         |> List.zip players
         |> Map.ofList
 
-    hands, List.skip (List.length players * handSize) tileList
+    hands, List.skip (count * handSize) tileList
 
 let validActionsFor player board (players: (Player * PlayerState) list) =
-    match players |> List.tryFind (fun (p, _) -> p = player) with
+    match List.tryFind (fun (p, _) -> p = player) players with
     | None -> []
     | Some(_, ps) ->
         match board with
-        | Empty -> ps.Tiles |> List.maxBy weight |> Lead |> List.singleton
+        | Empty ->
+            if ps.Tiles.IsEmpty then
+                []
+            else
+                ps.Tiles |> List.maxBy Tile.weight |> Lead |> List.singleton
         | node ->
             node
-            |> edges
+            |> Board.edges
             |> List.allPairs ps.Tiles
             |> List.choose (function
                 | Tile(x, y) as tile, (target, value) when x = value || y = value -> Some(Attach(tile, target))
                 | _ -> None)
             |> List.distinct
 
-let decide: Decide =
-    fun action state ->
-        match state, action with
-        | Waiting players, AddPlayer player ->
-            if List.exists (fun p -> p.Id = player.Id) players then
-                Error()
-            else
-                Ok [ PlayerAdded player ]
-        | Waiting players, StartGame ->
-            if List.length players >= 2 && List.length players <= 4 then
-                Ok [ GameStarted players ]
-            else
-                Error()
-        | Playing playing, Lead tile ->
-            let active = playing.ActivePlayer
-            let actions = validActionsFor active playing.Board playing.Players
+let private applyBoardAction action board =
+    match action with
+    | Lead tile -> Board.lead tile
+    | Attach(tile, target) -> Board.attach tile target board
+    | AddPlayer _
+    | StartGame -> board
 
-            if List.contains (Lead tile) actions then
-                Ok [ TileLed(active, tile) ]
-            else
-                Error()
-        | Playing playing, Attach(tile, target) ->
-            let active = playing.ActivePlayer
-            let actions = validActionsFor active playing.Board playing.Players
+let private playedTile =
+    function
+    | Lead tile -> Some tile
+    | Attach(tile, _) -> Some tile
+    | AddPlayer _
+    | StartGame -> None
 
-            if List.contains (Attach(tile, target)) actions then
-                Ok [ TileAttached(active, tile, target) ]
-            else
-                Error()
-        | _ -> Error()
+/// Purely previews the points the active player would score for `action` in `playing`.
+let actionScore action (playing: Playing) =
+    match playedTile action with
+    | None -> 0
+    | Some tile ->
+        let newBoard = applyBoardAction action playing.Board
+        let boardPoints = Board.score newBoard
+        let remainingTiles = ListExtensions.removeOne tile (snd playing.Players.Head).Tiles
 
-let startNewRound (players: (Player * PlayerState) list) =
-    let pList = players |> List.map fst
-    let hands, boneyard = tiles |> Set.toList |> shuffle |> deal pList
+        if remainingTiles.IsEmpty then
+            let dominoBonus =
+                playing.Players.Tail
+                |> List.collect (fun (_, ps) -> ps.Tiles)
+                |> List.sumBy Tile.pipSum
 
-    let newPlayers =
-        players |> List.map (fun (p, ps) -> p, { Tiles = hands.[p]; Score = ps.Score })
+            boardPoints + dominoBonus
+        else
+            boardPoints
+
+let private startRoundEvent shuffleFn (players: (Player * PlayerState) list) =
+    let pList = List.map fst players
+    let hands, boneyard = tiles |> Set.toList |> shuffleFn |> deal pList
 
     let active, _ =
-        newPlayers
-        |> List.maxBy (fun (_, ps) -> ps.Tiles |> List.map weight |> List.max)
+        pList
+        |> List.map (fun p -> p, hands.[p])
+        |> List.maxBy (fun (_, hand) -> hand |> List.map Tile.weight |> List.max)
 
-    let rec rotateToActive acc rest =
-        match rest with
+    let rec rotateToActive acc =
+        function
         | [] -> acc
-        | (p, ps) :: xs when p = active -> (p, ps) :: (acc @ xs)
+        | (p, _) :: _ as rest when p = active -> rest @ acc
         | x :: xs -> rotateToActive (acc @ [ x ]) xs
 
-    let rotatedPlayers = rotateToActive [] newPlayers
+    let orderedHands =
+        pList
+        |> List.map (fun p -> p, hands.[p])
+        |> rotateToActive []
 
-    Playing
-        {
-            Players = rotatedPlayers
-            Board = Empty
-            Tiles = boneyard
-        }
+    RoundStarted(orderedHands, boneyard)
 
 let evolve: Evolve =
     fun state event ->
         match state, event with
         | Waiting players, PlayerAdded player -> Waiting(player :: players)
         | Waiting _, GameStarted pList ->
-            let players = pList |> List.map (fun p -> p, { Tiles = []; Score = 0 })
-            startNewRound players
-        | Playing playing, (TileLed(player, tile) | TileAttached(player, tile, _)) ->
-            let newBoard =
-                match event with
-                | TileLed(_, t) ->
-                    match t with
-                    | Tile(x, y) when x = y -> Node(t, x |> List.replicate 4 |> List.map (fun v -> v, Empty))
-                    | Tile(x, y) -> Node(t, t |> Tile.values |> List.map (fun v -> v, Empty))
-                | TileAttached(_, t, target) ->
-                    let intersect es (Tile(x, y)) =
-                        es |> List.pick (fun (v, _) -> if v = x || v = y then Some v else None)
-
-                    let create value =
-                        value, Node(t, t |> Tile.values |> List.removeFirst value |> Tree.empty)
-
-                    let rec loop =
-                        function
-                        | Empty -> Empty
-                        | Node(nd, es) when nd = target ->
-                            t
-                            |> intersect es
-                            |> fun value -> Node(nd, (value |> create) :: (es |> List.removeFirst (value, Empty)))
-                        | Node(nd, es) -> Node(nd, es |> List.map (fun (v, tree) -> v, tree |> loop))
-
-                    playing.Board |> loop
-                | _ -> failwith "Unexpected event"
-
-            let points = boardScore newBoard
-
-            let active, ps = playing.Players.Head
-
-            let updatedPs =
-                { ps with
-                    Tiles = ps.Tiles |> List.removeFirst tile
-                    Score = ps.Score + points
+            Playing
+                {
+                    Players = pList |> List.map (fun p -> p, { Tiles = []; Score = 0 })
+                    Board = Empty
+                    Tiles = []
                 }
+        | Playing playing, RoundStarted(orderedHands, boneyard) ->
+            let scoresByPlayer =
+                playing.Players
+                |> List.map (fun (p, ps) -> p, ps.Score)
+                |> Map.ofList
 
-            let playersWithPlayedTile = (active, updatedPs) :: playing.Players.Tail
+            let newPlayers =
+                orderedHands
+                |> List.map (fun (p, hand) ->
+                    let score = Map.tryFind p scoresByPlayer |> Option.defaultValue 0
+                    p, { Tiles = hand; Score = score })
 
-            if updatedPs.Tiles.IsEmpty then
-                let roundScore =
-                    playing.Players.Tail
-                    |> List.collect (fun (_, (ps: PlayerState)) -> ps.Tiles)
-                    |> List.sumBy tilePipSum
+            Playing
+                {
+                    Players = newPlayers
+                    Board = Empty
+                    Tiles = boneyard
+                }
+        | Playing playing, TilePlayed(player, action, points) ->
+            let newBoard = applyBoardAction action playing.Board
 
-                let finalPlayers =
-                    (active,
-                     { updatedPs with
-                         Score = updatedPs.Score + roundScore
-                     })
-                    :: playing.Players.Tail
+            let tile =
+                match playedTile action with
+                | Some t -> t
+                | None -> failwithf "Unexpected non-tile action %A in TilePlayed" action
 
-                if finalPlayers |> List.exists (fun (_, (ps: PlayerState)) -> ps.Score >= 150) then
-                    Finished
-                else
-                    startNewRound finalPlayers
-            else
-                let rec findNextActive
-                    (currBoneyard: Tile list)
-                    currBoard
-                    (players: (Player * PlayerState) list)
-                    checkedCount
-                    =
-                    if checkedCount >= List.length players then
-                        let minPlayer, _ =
-                            players
-                            |> List.minBy (fun (_, (ps: PlayerState)) -> ps.Tiles |> List.sumBy tilePipSum)
+            let updatedPlayers =
+                let active, ps = playing.Players.Head
 
-                        let roundScore =
-                            players
-                            |> List.filter (fun (p, _) -> p <> minPlayer)
-                            |> List.collect (fun (_, (ps: PlayerState)) -> ps.Tiles)
-                            |> List.sumBy tilePipSum
+                if active <> player then
+                    failwithf "Expected active player %A but got %A" active player
 
-                        let finalPlayers =
-                            players
-                            |> List.map (fun (p, (ps: PlayerState)) ->
-                                if p = minPlayer then
-                                    (p,
-                                     { ps with
-                                         Score = ps.Score + roundScore
-                                     })
-                                else
-                                    (p, ps))
+                let updatedPs =
+                    { ps with
+                        Tiles = ListExtensions.removeOne tile ps.Tiles
+                        Score = ps.Score + points
+                    }
 
-                        if finalPlayers |> List.exists (fun (_, (ps: PlayerState)) -> ps.Score >= 150) then
-                            Finished
-                        else
-                            startNewRound finalPlayers
+                playing.Players.Tail @ [ active, updatedPs ]
+
+            Playing
+                { playing with
+                    Players = updatedPlayers
+                    Board = newBoard
+                }
+        | Playing playing, TileDrawn(player, tile) ->
+            let updatedPlayers =
+                playing.Players
+                |> List.map (fun (p, ps) ->
+                    if p = player then
+                        p, { ps with Tiles = tile :: ps.Tiles }
                     else
-                        let activeP, ps = players.Head
-                        let valid = validActionsFor activeP currBoard players
+                        p, ps)
 
-                        if not valid.IsEmpty then
-                            Playing
-                                {
-                                    Players = players
-                                    Board = currBoard
-                                    Tiles = currBoneyard
-                                }
-                        else
-                            match currBoneyard with
-                            | drawn :: restBoneyard ->
-                                let updatedPs = { ps with Tiles = drawn :: ps.Tiles }
-                                let updatedPlayers = (activeP, updatedPs) :: players.Tail
-                                findNextActive restBoneyard currBoard updatedPlayers checkedCount
-                            | [] ->
-                                let rotated = players.Tail @ [ players.Head ]
-                                findNextActive currBoneyard currBoard rotated (checkedCount + 1)
+            Playing
+                { playing with
+                    Players = updatedPlayers
+                    Tiles = ListExtensions.removeOne tile playing.Tiles
+                }
+        | Playing playing, TurnPassed _ ->
+            Playing
+                { playing with
+                    Players = playing.Players.Tail @ [ playing.Players.Head ]
+                }
+        | Playing playing, RoundEnded(_, pointsAwarded) ->
+            let awardMap = Map.ofList pointsAwarded
 
-                let initialRotated = playersWithPlayedTile.Tail @ [ playersWithPlayedTile.Head ]
-                findNextActive playing.Tiles newBoard initialRotated 0
+            let updatedPlayers =
+                playing.Players
+                |> List.map (fun (p, ps) ->
+                    let bonus = Map.tryFind p awardMap |> Option.defaultValue 0
+                    p, { ps with Score = ps.Score + bonus })
+
+            Playing
+                { playing with
+                    Players = updatedPlayers
+                    Board = Empty
+                }
+        | Playing _, GameWon result -> Finished result
         | _ -> failwithf "Unexpected event %A in state %A" event state
 
-let rules: Rules<State, Action> =
+let private finishRoundEvents shuffleFn (playing: Playing) (winner: Player option) (pointsAwarded: (Player * int) list) =
+    let roundEndEvent = RoundEnded(winner, pointsAwarded)
+    let afterRoundEnd = evolve (Playing playing) roundEndEvent
+
+    match afterRoundEnd with
+    | Playing updatedPlaying ->
+        let scores = updatedPlaying.Players |> List.map (fun (p, ps) -> p, ps.Score)
+
+        if List.exists (fun (_, s) -> s >= winningScore) scores then
+            let gameWinner, _ = List.maxBy snd scores
+            [ roundEndEvent; GameWon { Winner = gameWinner; Scores = scores } ]
+        else
+            [ roundEndEvent; startRoundEvent shuffleFn updatedPlaying.Players ]
+    | _ -> [ roundEndEvent ]
+
+let decideWith (shuffleFn: Tile list -> Tile list) : Decide =
+    fun action state ->
+        match state, action with
+        | Waiting players, AddPlayer player ->
+            if List.exists (fun p -> p.Id = player.Id) players then
+                Error(DuplicatePlayerId player.Id)
+            else
+                Ok [ PlayerAdded player ]
+        | Waiting players, StartGame ->
+            let count = List.length players
+
+            if count >= 2 && count <= 4 then
+                let initialPlayers = players |> List.map (fun p -> p, { Tiles = []; Score = 0 })
+                Ok [ GameStarted players; startRoundEvent shuffleFn initialPlayers ]
+            else
+                Error(InvalidPlayerCount count)
+        | Playing playing, (Lead _ | Attach _) ->
+            let active = playing.ActivePlayer
+            let valid = validActionsFor active playing.Board playing.Players
+
+            if not (List.contains action valid) then
+                Error(InvalidMove action)
+            else
+                let newBoard = applyBoardAction action playing.Board
+                let points = Board.score newBoard
+                let playEvent = TilePlayed(active, action, points)
+
+                match evolve (Playing playing) playEvent with
+                | Playing afterPlay ->
+                    let activePs =
+                        afterPlay.Players
+                        |> List.find (fun (p, _) -> p = active)
+                        |> snd
+
+                    if activePs.Tiles.IsEmpty then
+                        let roundScore =
+                            afterPlay.Players
+                            |> List.filter (fun (p, _) -> p <> active)
+                            |> List.collect (fun (_, ps) -> ps.Tiles)
+                            |> List.sumBy Tile.pipSum
+
+                        let endEvents = finishRoundEvents shuffleFn afterPlay (Some active) [ active, roundScore ]
+                        Ok(playEvent :: endEvents)
+                    else
+                        let rec advanceTurn currPlaying checkedCount accEvents =
+                            if checkedCount >= List.length currPlaying.Players then
+                                let minPlayer, _ =
+                                    currPlaying.Players
+                                    |> List.minBy (fun (_, ps) -> ps.Tiles |> List.sumBy Tile.pipSum)
+
+                                let roundScore =
+                                    currPlaying.Players
+                                    |> List.filter (fun (p, _) -> p <> minPlayer)
+                                    |> List.collect (fun (_, ps) -> ps.Tiles)
+                                    |> List.sumBy Tile.pipSum
+
+                                let endEvents =
+                                    finishRoundEvents shuffleFn currPlaying (Some minPlayer) [ minPlayer, roundScore ]
+
+                                List.rev accEvents @ endEvents
+                            else
+                                let candidate = currPlaying.ActivePlayer
+                                let candidateActions = validActionsFor candidate currPlaying.Board currPlaying.Players
+
+                                if not candidateActions.IsEmpty then
+                                    List.rev accEvents
+                                else
+                                    match currPlaying.Tiles with
+                                    | drawn :: _ ->
+                                        let drawEvent = TileDrawn(candidate, drawn)
+
+                                        match evolve (Playing currPlaying) drawEvent with
+                                        | Playing nextPlaying -> advanceTurn nextPlaying checkedCount (drawEvent :: accEvents)
+                                        | _ -> List.rev (drawEvent :: accEvents)
+                                    | [] ->
+                                        let passEvent = TurnPassed candidate
+
+                                        match evolve (Playing currPlaying) passEvent with
+                                        | Playing nextPlaying ->
+                                            advanceTurn nextPlaying (checkedCount + 1) (passEvent :: accEvents)
+                                        | _ -> List.rev (passEvent :: accEvents)
+
+                        let followUpEvents = advanceTurn afterPlay 0 []
+                        Ok(playEvent :: followUpEvents)
+                | _ -> Ok [ playEvent ]
+        | Finished _, _ -> Error GameAlreadyFinished
+        | Waiting _, _ -> Error(InvalidStateForAction action)
+        | Playing _, (AddPlayer _ | StartGame) -> Error(InvalidStateForAction action)
+
+let decide: Decide = decideWith shuffle
+
+let rules: Rules<State, Action, DomainError> =
     {
         start =
             fun players ->
                 let state = Waiting []
-                let actions = (players |> List.map AddPlayer) @ [ StartGame ]
+                let actions = List.map AddPlayer players @ [ StartGame ]
 
                 let folder result action =
                     match result with
                     | Error err -> Error err
                     | Ok st ->
                         match decide action st with
-                        | Error _ -> Error "bad list of players"
+                        | Error err -> Error err
                         | Ok events -> Ok((st, events) ||> List.fold evolve)
 
                 (Ok state, actions) ||> List.fold folder
@@ -312,11 +371,11 @@ let rules: Rules<State, Action> =
             function
             | Waiting _ -> [ StartGame ]
             | Playing playing -> validActionsFor playing.ActivePlayer playing.Board playing.Players
-            | Finished -> []
+            | Finished _ -> []
 
         play =
             fun action state ->
-                match state |> decide action with
-                | Error _ -> Error "Invalid action"
+                match decide action state with
+                | Error err -> Error err
                 | Ok events -> Ok((state, events) ||> List.fold evolve)
     }
