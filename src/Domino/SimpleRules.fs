@@ -62,6 +62,59 @@ let tiles =
 let weight = Tile.weight
 let tilePipSum = Tile.pipSum
 
+module Board =
+    /// Places the initial tile on an empty board. Doubles become a 4-branch spinner.
+    let lead =
+        function
+        | Tile(x, y) as tile when x = y -> Node(tile, x |> List.replicate 4 |> Tree.empty)
+        | tile -> Node(tile, tile |> Tile.values |> Tree.empty)
+
+    /// Returns the spinner tile on the board, if one has been played.
+    let spinner = Domino.Board.tryFind (fun _ edges -> edges.Length > 2)
+
+    /// Attaches `tile` to `target` on `tree`. The first double played anywhere becomes the spinner.
+    let attach tile target tree =
+        let createNode t value currentTree =
+            match t, spinner currentTree with
+            | Tile(x, y), None when x = y -> Node(t, x |> List.replicate 3 |> Tree.empty)
+            | _ -> Node(t, t |> Tile.values |> ListExtensions.removeOne value |> Tree.empty)
+
+        Domino.Board.attachWith createNode tile target tree
+
+    /// Returns all open `(tile, pipValue)` endpoints on the board.
+    let edges = Domino.Board.edges
+
+    /// Counts the total pip value of all open endpoints, accounting for spinner and leaf doubles.
+    let rec count tree =
+        let edgeValue =
+            function
+            | value, Empty -> value
+            | _, subtree -> count subtree
+
+        match tree with
+        | Empty -> 0
+        | Node(_, edges) when edges.Length > 2 ->
+            // Spinner: if more than 2 edges are still empty, only 2 of those empty edges count.
+            // Once 2 or more branches are attached, only attached branches count.
+            let emptyEdges, attachedEdges = List.partition (snd >> (=) Empty) edges
+
+            let countedEmpty =
+                if emptyEdges.Length > 2 then
+                    List.take 2 emptyEdges
+                else
+                    []
+
+            countedEmpty @ attachedEdges |> List.sumBy edgeValue
+        | Node(Tile(x, y), [ _, Empty ]) when x = y ->
+            // Leaf double exposed at an end counts both ends.
+            x + y
+        | Node(_, edges) -> List.sumBy edgeValue edges
+
+    /// Returns the All Fives score for the board (multiple of 5, or 0 otherwise).
+    let score tree =
+        let total = count tree
+        if total % 5 = 0 then total else 0
+
 let shuffle xs =
     let random = System.Random()
     List.sortBy (fun _ -> random.Next()) xs

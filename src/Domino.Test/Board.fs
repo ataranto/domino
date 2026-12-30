@@ -4,7 +4,7 @@ open Xunit
 open FsUnit.Xunit
 
 open Domino
-open Board
+open Domino.SimpleRules.Board
 
 module lead =
     [<Fact>]
