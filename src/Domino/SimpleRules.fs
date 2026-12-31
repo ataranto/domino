@@ -164,6 +164,16 @@ let private playedTile =
     | AddPlayer _
     | StartGame -> None
 
+/// Computes the All Fives round-end bonus from all opponents' remaining pips, rounded to the nearest 5.
+let private roundBonus winner (players: (Player * PlayerState) list) =
+    let pipTotal =
+        players
+        |> List.filter (fun (p, _) -> p <> winner)
+        |> List.collect (fun (_, ps) -> ps.Tiles)
+        |> List.sumBy Tile.pipSum
+
+    (pipTotal + 2) / 5 * 5
+
 /// Purely previews the points the active player would score for `action` in `playing`.
 let actionScore action (playing: Playing) =
     match playedTile action with
@@ -174,12 +184,7 @@ let actionScore action (playing: Playing) =
         let remainingTiles = ListExtensions.removeOne tile (snd playing.Players.Head).Tiles
 
         if remainingTiles.IsEmpty then
-            let dominoBonus =
-                playing.Players.Tail
-                |> List.collect (fun (_, ps) -> ps.Tiles)
-                |> List.sumBy Tile.pipSum
-
-            boardPoints + dominoBonus
+            boardPoints + roundBonus playing.ActivePlayer playing.Players
         else
             boardPoints
 
@@ -347,12 +352,7 @@ let decideWith (shuffleFn: Tile list -> Tile list) : Decide =
                         |> snd
 
                     if activePs.Tiles.IsEmpty then
-                        let roundScore =
-                            afterPlay.Players
-                            |> List.filter (fun (p, _) -> p <> active)
-                            |> List.collect (fun (_, ps) -> ps.Tiles)
-                            |> List.sumBy Tile.pipSum
-
+                        let roundScore = roundBonus active afterPlay.Players
                         let endEvents = finishRoundEvents shuffleFn afterPlay (Some active) [ active, roundScore ]
                         Ok(playEvent :: endEvents)
                     else
@@ -362,11 +362,7 @@ let decideWith (shuffleFn: Tile list -> Tile list) : Decide =
                                     currPlaying.Players
                                     |> List.minBy (fun (_, ps) -> ps.Tiles |> List.sumBy Tile.pipSum)
 
-                                let roundScore =
-                                    currPlaying.Players
-                                    |> List.filter (fun (p, _) -> p <> minPlayer)
-                                    |> List.collect (fun (_, ps) -> ps.Tiles)
-                                    |> List.sumBy Tile.pipSum
+                                let roundScore = roundBonus minPlayer currPlaying.Players
 
                                 let endEvents =
                                     finishRoundEvents shuffleFn currPlaying (Some minPlayer) [ minPlayer, roundScore ]

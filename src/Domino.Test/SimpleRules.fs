@@ -302,7 +302,8 @@ let ``when a tile play leaves all other players with no valid moves and empty bo
     match result with
     | Ok(Playing nextState) ->
         let p1State = nextState.Players |> List.find (fun (p, _) -> p = p1) |> snd
-        p1State.Score |> should equal 1
+        // 1 remaining pip rounds to 0 in All Fives.
+        p1State.Score |> should equal 0
         nextState.Board |> shouldEqual Empty
     | other -> failwithf "Expected Playing state after block, got %A" other
 
@@ -329,12 +330,14 @@ let ``full game preserves 28 tiles at every step and terminates with a winner`` 
             | Finished result ->
                 let replayed = (Waiting gamePlayers, List.rev recordedEvents) ||> List.fold evolve
                 let winnerScore = result.Scores |> List.find (fun (p, _) -> p = result.Winner) |> snd
-                replayed = state && winnerScore >= winningScore
+                let allMultiplesOfFive = result.Scores |> List.forall (fun (_, s) -> s % 5 = 0)
+                replayed = state && winnerScore >= winningScore && allMultiplesOfFive
             | Playing pState ->
                 let handTileCount = pState.Players |> List.sumBy (fun (_, ps) -> ps.Tiles.Length)
                 let boneyardCount = pState.Tiles.Length
                 let boardCount = countBoardTiles pState.Board
-                if handTileCount + boneyardCount + boardCount <> 28 then
+                let allMultiplesOfFive = pState.Players |> List.forall (fun (_, ps) -> ps.Score % 5 = 0)
+                if handTileCount + boneyardCount + boardCount <> 28 || not allMultiplesOfFive then
                     false
                 else
                     let acts = rules.actions (Playing pState)
