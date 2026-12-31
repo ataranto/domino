@@ -2,149 +2,67 @@ module Domino.Tests.Board
 
 open Xunit
 open FsUnit.Xunit
-
 open Domino
-open Domino.SimpleRules.Board
 
-module lead =
+module tryFind =
     [<Fact>]
-    let ``when the tile is a double, it becomes the spinner`` () =
-        let tile = Tile(0, 0)
-
-        tile
-        |> lead
-        |> should equal (Node(tile, [ 0, Empty; 0, Empty; 0, Empty; 0, Empty ]))
+    let ``returns None for Empty tree`` () =
+        Board.tryFind (fun _ _ -> true) Empty |> should equal None
 
     [<Fact>]
-    let ``when the tile is not a double, it does not become the spinner`` () =
-        let tile = Tile(0, 1)
+    let ``returns matching tile anywhere in tree`` () =
+        let child = Node(Tile(2, 3), [ 3, Empty ])
+        let tree = Node(Tile(1, 2), [ 1, Empty; 2, child ])
 
-        tile |> lead |> should equal (Node(tile, [ 0, Empty; 1, Empty ]))
-
-module attach =
-    [<Fact>]
-    let ``when the target does not exist in the tree, the tree is not modified`` () =
-        let tile = Tile(0, 1)
-
-        tile
-        |> lead
-        |> attach (Tile(0, 6)) (Tile(6, 6))
-        |> should equal (Node(tile, [ 0, Empty; 1, Empty ]))
+        Board.tryFind (fun tile _ -> tile = Tile(2, 3)) tree
+        |> should equal (Some(Tile(2, 3)))
 
     [<Fact>]
-    let ``when the tile can not be attached to the target, the tree is not modified`` () =
-        let target = Tile(0, 1)
-        let tile = Tile(6, 6)
+    let ``returns None when no tile matches`` () =
+        let tree = Node(Tile(1, 2), [ 1, Empty; 2, Empty ])
 
-        target
-        |> lead
-        |> attach tile target
-        |> should equal (Node(target, [ 0, Empty; 1, Empty ]))
+        Board.tryFind (fun tile _ -> tile = Tile(6, 6)) tree
+        |> should equal None
 
-    [<Fact>]
-    let ``when the first double is attached, it becomes the spinner`` () =
-        let tile = Tile(0, 0)
-        let target = Tile(0, 1)
-
-        target
-        |> lead
-        |> attach tile target
-        |> should equal (Node(target, [ 0, Node(tile, [ 0, Empty; 0, Empty; 0, Empty ]); 1, Empty ]))
+module attachWith =
+    let private simpleCreate tile value _ =
+        Node(tile, tile |> Tile.values |> ListExtensions.removeOne value |> Tree.empty)
 
     [<Fact>]
-    let ``each value of a node can only have one child attached`` () =
-        let target = Tile(0, 1)
-        let tile = Tile(0, 2)
-
-        target
-        |> lead
-        |> attach tile target
-        |> attach (Tile(0, 3)) target
-        |> should equal (Node(target, [ 0, Node(tile, [ 2, Empty ]); 1, Empty ]))
+    let ``returns Empty when tree is Empty`` () =
+        Board.attachWith simpleCreate (Tile(1, 2)) (Tile(0, 1)) Empty
+        |> should equal Empty
 
     [<Fact>]
-    let ``no more than 2 tiles can be attached to a node`` () =
-        let target = Tile(0, 1)
+    let ``does not modify tree when target is absent`` () =
+        let tree = Node(Tile(0, 1), [ 0, Empty; 1, Empty ])
 
-        target
-        |> lead
-        |> attach (Tile(0, 2)) target
-        |> attach (Tile(1, 2)) target
-        |> attach (Tile(1, 3)) target
-        |> should equal (Node(target, [ 1, Node(Tile(1, 2), [ 2, Empty ]); 0, Node(Tile(0, 2), [ 2, Empty ]) ]))
+        Board.attachWith simpleCreate (Tile(0, 2)) (Tile(6, 6)) tree
+        |> should equal tree
 
     [<Fact>]
-    let ``no more than 4 tiles can be attached to the spinner`` () =
-        let target = Tile(0, 0)
+    let ``does not modify tree when tile shares no open edge with target`` () =
+        let tree = Node(Tile(0, 1), [ 0, Empty; 1, Empty ])
 
-        target
-        |> lead
-        |> attach (Tile(0, 1)) target
-        |> attach (Tile(0, 2)) target
-        |> attach (Tile(0, 3)) target
-        |> attach (Tile(0, 4)) target
-        |> attach (Tile(0, 5)) target
-        |> should
-            equal
-            (Node(
-                target,
-                [ 0, Node(Tile(0, 4), [ 4, Empty ])
-                  0, Node(Tile(0, 3), [ 3, Empty ])
-                  0, Node(Tile(0, 2), [ 2, Empty ])
-                  0, Node(Tile(0, 1), [ 1, Empty ]) ]
-            ))
-
-module score =
-    [<Fact>]
-    let ``when no tiles have been played, the score is 0`` () = Empty |> score |> should equal 0
+        Board.attachWith simpleCreate (Tile(5, 6)) (Tile(0, 1)) tree
+        |> should equal tree
 
     [<Fact>]
-    let ``when the first tile played is a double 5, the score is 10`` () =
-        Tile(5, 5) |> lead |> score |> should equal 10
+    let ``replaces matching open edge with node produced by createNode`` () =
+        let tree = Node(Tile(0, 1), [ 0, Empty; 1, Empty ])
+
+        Board.attachWith simpleCreate (Tile(1, 4)) (Tile(0, 1)) tree
+        |> should equal (Node(Tile(0, 1), [ 1, Node(Tile(1, 4), [ 4, Empty ]); 0, Empty ]))
+
+module edges =
+    [<Fact>]
+    let ``returns empty list for Empty tree`` () =
+        Board.edges Empty |> should equal ([] : (Tile * int) list)
 
     [<Fact>]
-    let ``when the spinner is played first, it is counted correctly`` () =
-        let tile = Tile(6, 6)
+    let ``returns all open tile-value pairs across subtrees`` () =
+        let child = Node(Tile(1, 4), [ 4, Empty ])
+        let tree = Node(Tile(0, 1), [ 1, child; 0, Empty ])
 
-        [ attach (Tile(3, 6)) tile; attach (Tile(2, 6)) tile; attach (Tile(5, 6)) tile ]
-        |> List.scan (fun tree fn -> fn tree) (tile |> lead)
-        |> List.map score
-        |> should equal [ 0; 15; 5; 10 ]
-
-    [<Fact>]
-    let ``when the spinner is not played first, it is counted correctly`` () =
-        let tile = Tile(3, 6)
-
-        [ attach (Tile(6, 6)) tile
-          attach (Tile(2, 6)) (Tile(6, 6))
-          attach (Tile(5, 6)) (Tile(6, 6)) ]
-        |> List.scan (fun tree fn -> fn tree) (tile |> lead)
-        |> List.map score
-        |> should equal [ 0; 15; 5; 10 ]
-
-    [<Fact>]
-    let ``sequence 1 is scored correctly`` () =
-        let tile = Tile(3, 6)
-
-        [ attach (Tile(6, 6)) tile
-          attach (Tile(3, 4)) tile
-          attach (Tile(4, 4)) (Tile(3, 4)) ]
-        |> List.scan (fun board fn -> fn board) (tile |> lead)
-        |> List.map score
-        |> should equal [ 0; 15; 0; 20 ]
-
-    [<Fact>]
-    let ``sequence 2 is scored correctly`` () =
-        let tile = Tile(1, 4)
-
-        [ attach (Tile(1, 1)) tile
-          attach (Tile(4, 4)) tile
-          attach (Tile(3, 4)) (Tile(4, 4))
-          attach (Tile(1, 2)) (Tile(1, 1))
-          attach (Tile(1, 5)) (Tile(1, 1))
-          attach (Tile(5, 5)) (Tile(1, 5))
-          attach (Tile(0, 5)) (Tile(5, 5))
-          attach (Tile(1, 3)) (Tile(1, 1)) ]
-        |> List.scan (fun board fn -> fn board) (tile |> lead)
-        |> List.map score
-        |> should equal [ 5; 0; 10; 5; 5; 10; 15; 5; 0 ]
+        Board.edges tree
+        |> should equal [ Tile(1, 4), 4; Tile(0, 1), 0 ]

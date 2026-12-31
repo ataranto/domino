@@ -11,8 +11,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="Types.fs" />
     <Compile Include="Board.fs" />
-    <Compile Include="Rules.fs" />
+    <Compile Include="SimpleRules.fs" />
     <Compile Include="Game.fs" />
   </ItemGroup>
 
