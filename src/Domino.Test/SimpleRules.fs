@@ -190,11 +190,11 @@ type ``start initial state``() =
     [<Fact>]
     let ``should set the Active player based on the tile with the highest weight`` () =
         let _, activePs = state.Players.Head
-        let maxWeight = activePs.Tiles |> List.map weight |> List.max
+        let maxWeight = activePs.Tiles |> List.map Tile.weight |> List.max
 
         state.Players
         |> List.collect (fun (_, ps) -> ps.Tiles)
-        |> List.forall (fun tile -> tile |> weight <= maxWeight)
+        |> List.forall (fun tile -> tile |> Tile.weight <= maxWeight)
         |> should be True
 
     [<Fact>]

@@ -64,9 +64,6 @@ let tiles =
                 Tile(x, y)
     ]
 
-let weight = Tile.weight
-let tilePipSum = Tile.pipSum
-
 module Board =
     /// Places the initial tile on an empty board. Doubles become a 4-branch spinner.
     let lead =
@@ -121,8 +118,9 @@ module Board =
         if total % 5 = 0 then total else 0
 
 let shuffle xs =
-    let random = System.Random()
-    List.sortBy (fun _ -> random.Next()) xs
+    let arr = List.toArray xs
+    System.Random.Shared.Shuffle(arr)
+    Array.toList arr
 
 let deal (players: Player list) (tileList: Tile list) =
     let count = List.length players
@@ -201,16 +199,10 @@ let private startRoundEvent shuffleFn (players: (Player * PlayerState) list) =
         |> List.map (fun p -> p, hands.[p])
         |> List.maxBy (fun (_, hand) -> hand |> List.map Tile.weight |> List.max)
 
-    let rec rotateToActive acc =
-        function
-        | [] -> acc
-        | (p, _) :: _ as rest when p = active -> rest @ acc
-        | x :: xs -> rotateToActive (acc @ [ x ]) xs
-
-    let orderedHands =
-        pList
-        |> List.map (fun p -> p, hands.[p])
-        |> rotateToActive []
+    let dealtHands = pList |> List.map (fun p -> p, hands.[p])
+    let activeIdx = dealtHands |> List.findIndex (fun (p, _) -> p = active)
+    let before, fromActive = List.splitAt activeIdx dealtHands
+    let orderedHands = fromActive @ before
 
     RoundStarted(orderedHands, boneyard)
 
