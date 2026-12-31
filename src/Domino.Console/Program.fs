@@ -21,7 +21,7 @@ let printBoardAndScores (state: Playing) =
 
 let rec prompt (state: Playing) =
     let activePlayer = state.ActivePlayer
-    let actions = rules.actions (Playing state)
+    let actions = Game.actions rules (Playing state)
 
     actions
     |> List.indexed
@@ -49,7 +49,7 @@ let rec run (state: Playing) =
     match prompt state with
     | None -> printfn "\nInput closed. Exiting."
     | Some action ->
-        match rules.play action (Playing state) with
+        match Game.play rules action (Playing state) with
         | Error err ->
             printfn "Error: %A" err
             run state
@@ -68,7 +68,7 @@ let rec run (state: Playing) =
             printfn "\nWinner: %s with %d points!" result.Winner.Name winnerScore
         | Ok(Waiting _) -> printfn "Unexpected Waiting state"
 
-match rules.start players with
+match Game.start rules players with
 | Ok(Playing playing) -> run playing
 | Ok _ -> printfn "Unexpected state after starting game"
 | Error err -> printfn "Error: %A" err

@@ -1,7 +1,6 @@
 module Domino.Tests.SimpleRules
 
 open Xunit
-open FsUnit.Xunit
 open FsUnitTyped
 open FsCheck
 open Domino
@@ -32,13 +31,13 @@ module Board =
 
             tile
             |> lead
-            |> should equal (Node(tile, [ 0, Empty; 0, Empty; 0, Empty; 0, Empty ]))
+            |> shouldEqual (Node(tile, [ 0, Empty; 0, Empty; 0, Empty; 0, Empty ]))
 
         [<Fact>]
         let ``when the tile is not a double, it does not become the spinner`` () =
             let tile = Tile(0, 1)
 
-            tile |> lead |> should equal (Node(tile, [ 0, Empty; 1, Empty ]))
+            tile |> lead |> shouldEqual (Node(tile, [ 0, Empty; 1, Empty ]))
 
     module attach =
         [<Fact>]
@@ -49,7 +48,7 @@ module Board =
             target
             |> lead
             |> attach tile target
-            |> should equal (Node(target, [ 0, Node(tile, [ 0, Empty; 0, Empty; 0, Empty ]); 1, Empty ]))
+            |> shouldEqual (Node(target, [ 0, Node(tile, [ 0, Empty; 0, Empty; 0, Empty ]); 1, Empty ]))
 
         [<Fact>]
         let ``each value of a node can only have one child attached`` () =
@@ -60,7 +59,7 @@ module Board =
             |> lead
             |> attach tile target
             |> attach (Tile(0, 3)) target
-            |> should equal (Node(target, [ 0, Node(tile, [ 2, Empty ]); 1, Empty ]))
+            |> shouldEqual (Node(target, [ 0, Node(tile, [ 2, Empty ]); 1, Empty ]))
 
         [<Fact>]
         let ``no more than 2 tiles can be attached to a node`` () =
@@ -71,7 +70,7 @@ module Board =
             |> attach (Tile(0, 2)) target
             |> attach (Tile(1, 2)) target
             |> attach (Tile(1, 3)) target
-            |> should equal (Node(target, [ 1, Node(Tile(1, 2), [ 2, Empty ]); 0, Node(Tile(0, 2), [ 2, Empty ]) ]))
+            |> shouldEqual (Node(target, [ 1, Node(Tile(1, 2), [ 2, Empty ]); 0, Node(Tile(0, 2), [ 2, Empty ]) ]))
 
         [<Fact>]
         let ``no more than 4 tiles can be attached to the spinner`` () =
@@ -84,8 +83,7 @@ module Board =
             |> attach (Tile(0, 3)) target
             |> attach (Tile(0, 4)) target
             |> attach (Tile(0, 5)) target
-            |> should
-                equal
+            |> shouldEqual
                 (Node(
                     target,
                     [ 0, Node(Tile(0, 4), [ 4, Empty ])
@@ -96,11 +94,11 @@ module Board =
 
     module score =
         [<Fact>]
-        let ``when no tiles have been played, the score is 0`` () = Empty |> score |> should equal 0
+        let ``when no tiles have been played, the score is 0`` () = Empty |> score |> shouldEqual 0
 
         [<Fact>]
         let ``when the first tile played is a double 5, the score is 10`` () =
-            Tile(5, 5) |> lead |> score |> should equal 10
+            Tile(5, 5) |> lead |> score |> shouldEqual 10
 
         [<Fact>]
         let ``when the spinner is played first, it is counted correctly`` () =
@@ -109,7 +107,7 @@ module Board =
             [ attach (Tile(3, 6)) tile; attach (Tile(2, 6)) tile; attach (Tile(5, 6)) tile ]
             |> List.scan (fun tree fn -> fn tree) (tile |> lead)
             |> List.map score
-            |> should equal [ 0; 15; 5; 10 ]
+            |> shouldEqual [ 0; 15; 5; 10 ]
 
         [<Fact>]
         let ``when the spinner is not played first, it is counted correctly`` () =
@@ -120,7 +118,7 @@ module Board =
               attach (Tile(5, 6)) (Tile(6, 6)) ]
             |> List.scan (fun tree fn -> fn tree) (tile |> lead)
             |> List.map score
-            |> should equal [ 0; 15; 5; 10 ]
+            |> shouldEqual [ 0; 15; 5; 10 ]
 
         [<Fact>]
         let ``sequence 1 is scored correctly`` () =
@@ -131,7 +129,7 @@ module Board =
               attach (Tile(4, 4)) (Tile(3, 4)) ]
             |> List.scan (fun board fn -> fn board) (tile |> lead)
             |> List.map score
-            |> should equal [ 0; 15; 0; 20 ]
+            |> shouldEqual [ 0; 15; 0; 20 ]
 
         [<Fact>]
         let ``sequence 2 is scored correctly`` () =
@@ -147,7 +145,7 @@ module Board =
               attach (Tile(1, 3)) (Tile(1, 1)) ]
             |> List.scan (fun board fn -> fn board) (tile |> lead)
             |> List.map score
-            |> should equal [ 5; 0; 10; 5; 5; 10; 15; 5; 0 ]
+            |> shouldEqual [ 5; 0; 10; 5; 5; 10; 15; 5; 0 ]
 
 [<Fact>]
 let ``tile set should contain 28 tiles`` () = tiles |> Set.count |> shouldEqual 28
@@ -182,7 +180,7 @@ type ``start initial state``() =
     let ``should give each player 7 tiles`` () =
         state.Players
         |> List.forall (fun (_, playerState) -> playerState.Tiles.Length = 7)
-        |> should be True
+        |> shouldEqual true
 
     [<Fact>]
     let ``should start with an Empty board`` () = state.Board |> shouldEqual Empty
@@ -195,11 +193,11 @@ type ``start initial state``() =
         state.Players
         |> List.collect (fun (_, ps) -> ps.Tiles)
         |> List.forall (fun tile -> tile |> Tile.weight <= maxWeight)
-        |> should be True
+        |> shouldEqual true
 
     [<Fact>]
     let ``should have 14 remaining tiles`` () =
-        state.Tiles |> List.length |> should equal 14
+        state.Tiles |> List.length |> shouldEqual 14
 
 [<Fact>]
 let ``playing a tile removes it from the active player's hand and rotates turn`` () =
@@ -237,12 +235,12 @@ let ``actionScore matches actual score delta including domino bonus`` () =
 
     let preview = actionScore (Lead(Tile(5, 5))) playing
     // 10 from (5,5) + 10 from p2's remaining pips (2+3+1+4)
-    preview |> should equal 20
+    preview |> shouldEqual 20
 
     match rules.play (Play(Lead(Tile(5, 5)))) (Playing playing) with
     | Ok(Playing nextState) ->
         let p1Score = nextState.Players |> List.find (fun (p, _) -> p = p1) |> snd |> fun ps -> ps.Score
-        (p1Score - 10) |> should equal preview
+        (p1Score - 10) |> shouldEqual preview
     | other -> failwithf "Unexpected state: %A" other
 
 [<Fact>]
@@ -289,7 +287,7 @@ let ``when a tile play leaves all other players with no valid moves and empty bo
     | Ok(Playing nextState) ->
         let p1State = nextState.Players |> List.find (fun (p, _) -> p = p1) |> snd
         // 1 remaining pip rounds to 0 in All Fives.
-        p1State.Score |> should equal 0
+        p1State.Score |> shouldEqual 0
         nextState.Board |> shouldEqual Empty
     | other -> failwithf "Expected Playing state after block, got %A" other
 
