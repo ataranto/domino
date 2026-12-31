@@ -39,6 +39,18 @@ module Tile =
         Tile.weight (Tile(0, 0)) |> should be (greaterThan (Tile.weight (Tile(5, 6))))
         Tile.weight (Tile(6, 6)) |> should be (greaterThan (Tile.weight (Tile(5, 5))))
 
+    [<Fact>]
+    let ``weight is unique for each tile in a double-six set`` () =
+        let allTiles =
+            [ for x in 0..6 do
+                  for y in x..6 do
+                      Tile(x, y) ]
+
+        allTiles
+        |> List.distinctBy Tile.weight
+        |> List.length
+        |> should equal allTiles.Length
+
 module Tree =
     [<Fact>]
     let ``empty wraps each value with Empty subtree`` () =

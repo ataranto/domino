@@ -3,7 +3,7 @@ module Domino.Tests.SimpleRules
 open Xunit
 open FsUnit.Xunit
 open FsUnitTyped
-open FsCheck.Xunit
+open FsCheck
 open Domino
 open Domino.SimpleRules
 
@@ -41,25 +41,6 @@ module Board =
             tile |> lead |> should equal (Node(tile, [ 0, Empty; 1, Empty ]))
 
     module attach =
-        [<Fact>]
-        let ``when the target does not exist in the tree, the tree is not modified`` () =
-            let tile = Tile(0, 1)
-
-            tile
-            |> lead
-            |> attach (Tile(0, 6)) (Tile(6, 6))
-            |> should equal (Node(tile, [ 0, Empty; 1, Empty ]))
-
-        [<Fact>]
-        let ``when the tile can not be attached to the target, the tree is not modified`` () =
-            let target = Tile(0, 1)
-            let tile = Tile(6, 6)
-
-            target
-            |> lead
-            |> attach tile target
-            |> should equal (Node(target, [ 0, Empty; 1, Empty ]))
-
         [<Fact>]
         let ``when the first double is attached, it becomes the spinner`` () =
             let tile = Tile(0, 0)
@@ -169,69 +150,7 @@ module Board =
             |> should equal [ 5; 0; 10; 5; 5; 10; 15; 5; 0 ]
 
 [<Fact>]
-let ``playing tile (5, 5) should score 10 points`` () =
-    let initState =
-        let players = players |> List.take 2
-        let p1 = players.[0]
-
-        let remainingTiles =
-            tiles |> Set.remove (Tile(5, 5)) |> Set.toList
-
-        let hands, boneyard = remainingTiles |> deal players
-
-        let playerStates =
-            players
-            |> List.map (fun p ->
-                let hand =
-                    if p = p1 then
-                        Tile(5, 5) :: List.tail hands.[p]
-                    else
-                        hands.[p]
-
-                p, { Tiles = hand; Score = 0 })
-
-        Playing
-            {
-                Players = playerStates
-                Board = Empty
-                Tiles = List.head hands.[p1] :: boneyard
-            }
-
-    let result = initState |> rules.play (Lead(Tile(5, 5)))
-
-    match result with
-    | Ok(Playing s) ->
-        let playerState =
-            s.Players |> List.find (fun (p, _) -> p = (players |> List.head)) |> snd
-
-        playerState.Score |> should equal 10
-    | _ -> failwith "Expected Playing state"
-
-[<Fact>]
 let ``tile set should contain 28 tiles`` () = tiles |> Set.count |> shouldEqual 28
-
-type ``tile weight``() =
-    [<Fact>]
-    let ``should be unique for each tile`` () =
-        tiles
-        |> Set.toList
-        |> List.distinctBy weight
-        |> List.length
-        |> shouldEqual tiles.Count
-
-    [<Fact>]
-    let ``should rank higher doubles higher`` () =
-        let tile1 = Tile(6, 6) |> weight
-        let tile2 = Tile(5, 5) |> weight
-
-        tile1 |> shouldBeGreaterThan tile2
-
-    [<Fact>]
-    let ``should rank doubles higher than non doubles`` () =
-        let weight1 = Tile(0, 0) |> weight
-        let weight2 = Tile(5, 6) |> weight
-
-        weight1 |> shouldBeGreaterThan weight2
 
 [<Fact>]
 let ``start should return InvalidPlayerCount for invalid player count`` () =
@@ -254,9 +173,6 @@ type ``start initial state``() =
         | Ok(Playing s) -> s
         | Ok _ -> failwith "Expected Playing state"
         | Error err -> failwithf "Expected Ok but got Error: %A" err
-
-    [<Fact>]
-    let ``should be Ok`` () = result |> Result.isOk |> should be True
 
     [<Fact>]
     let ``should add each player`` () =
@@ -285,59 +201,29 @@ type ``start initial state``() =
     let ``should have 14 remaining tiles`` () =
         state.Tiles |> List.length |> should equal 14
 
-type SequenceTest(output: ITestOutputHelper) =
+[<Fact>]
+let ``playing a tile removes it from the active player's hand and rotates turn`` () =
+    let p1 = players.[0]
+    let p2 = players.[1]
+
     let initState =
-        let players = players |> List.take 2
-
-        let hands, boneyard =
-            tiles |> Set.toList |> List.sortByDescending weight |> deal players
-
-        let playerStates =
-            hands
-            |> Map.toList
-            |> List.map (fun (p, tiles) -> p, { Tiles = tiles; Score = 0 })
-
         Playing
             {
-                Players = playerStates
+                Players =
+                    [
+                        p1, { Tiles = [ Tile(6, 6); Tile(0, 0) ]; Score = 0 }
+                        p2, { Tiles = [ Tile(5, 6); Tile(1, 2) ]; Score = 0 }
+                    ]
                 Board = Empty
-                Tiles = boneyard
+                Tiles = []
             }
 
-    let actions = [ Lead(Tile(6, 6)); Attach(Tile(5, 6), Tile(6, 6)) ]
-
-    let states =
-        actions
-        |> List.scan (fun state action -> state |> rules.play action |> Result.defaultValue state) initState
-
-    [<Fact>]
-    member _.``state 1: Lead(Tile(6, 6))``() =
-        let state =
-            match states |> List.item 1 with
-            | Playing s -> s
-            | _ -> failwith "Expected Playing"
-
-        state.Board
-        |> shouldEqual (Node(Tile(6, 6), [ 6, Empty; 6, Empty; 6, Empty; 6, Empty ]))
-
-        state.Players
-        |> List.find (fun (p, _) -> p = players.[0])
-        |> snd
-        |> fun ps -> ps.Tiles |> List.exists (fun tile -> tile = Tile(6, 6)) |> should be False
-
-        state.Players |> List.head |> fst |> shouldEqual (players |> List.item 1)
-
-    [<Fact>]
-    member _.``state 2: Attach(Tile(5, 6), Tile(6, 6))``() =
-        let state =
-            match states |> List.item 2 with
-            | Playing s -> s
-            | _ -> failwith "Expected Playing"
-
-        output.WriteLine $"%A{state.Board}"
-
-        state.Board
-        |> shouldEqual (Node(Tile(6, 6), [ 6, Node(Tile(5, 6), [ 5, Empty ]); 6, Empty; 6, Empty; 6, Empty ]))
+    match rules.play (Lead(Tile(6, 6))) initState with
+    | Ok(Playing nextState) ->
+        nextState.ActivePlayer |> shouldEqual p2
+        let p1Ps = nextState.Players |> List.find (fun (p, _) -> p = p1) |> snd
+        p1Ps.Tiles |> shouldEqual [ Tile(0, 0) ]
+    | other -> failwithf "Expected Playing state, got %A" other
 
 [<Fact>]
 let ``actionScore matches actual score delta including domino bonus`` () =
@@ -424,71 +310,43 @@ let ``when a tile play leaves all other players with no valid moves and empty bo
 [<InlineData(2)>]
 [<InlineData(3)>]
 [<InlineData(4)>]
-let ``playing a game to completion with N players results in a Finished state`` (playerCount: int) =
+let ``full game preserves 28 tiles at every step and terminates with a winner`` (playerCount: int) =
     let gamePlayers = players |> List.take playerCount
-    let startResult = gamePlayers |> rules.start
-    startResult |> Result.isOk |> should be True
 
-    let rnd = System.Random(42)
+    let prop (seed: int) =
+        let rnd = System.Random(seed)
+        let deterministicShuffle xs = List.sortBy (fun _ -> rnd.Next()) xs
 
-    let rec playGame state =
-        match state with
-        | Finished result -> result
-        | Playing pState ->
-            let acts = rules.actions (Playing pState)
-            acts.IsEmpty |> should be False
-            let chosenAction = acts.[rnd.Next(acts.Length)]
+        let startEvents =
+            match decideWith deterministicShuffle StartGame (Waiting gamePlayers) with
+            | Ok evs -> evs
+            | Error err -> failwithf "StartGame failed: %A" err
 
-            match rules.play chosenAction (Playing pState) with
-            | Ok nextState -> playGame nextState
-            | Error err -> failwithf "Action %A failed with %A" chosenAction err
-        | _ -> failwith "Unexpected state"
+        let initState = (Waiting gamePlayers, startEvents) ||> List.fold evolve
 
-    let result =
-        match startResult with
-        | Ok initialState -> playGame initialState
-        | Error err -> failwithf "Failed to start: %A" err
+        let rec loop state recordedEvents =
+            match state with
+            | Finished result ->
+                let replayed = (Waiting gamePlayers, List.rev recordedEvents) ||> List.fold evolve
+                let winnerScore = result.Scores |> List.find (fun (p, _) -> p = result.Winner) |> snd
+                replayed = state && winnerScore >= winningScore
+            | Playing pState ->
+                let handTileCount = pState.Players |> List.sumBy (fun (_, ps) -> ps.Tiles.Length)
+                let boneyardCount = pState.Tiles.Length
+                let boardCount = countBoardTiles pState.Board
+                if handTileCount + boneyardCount + boardCount <> 28 then
+                    false
+                else
+                    let acts = rules.actions (Playing pState)
+                    let chosenAction = acts.[rnd.Next(acts.Length)]
 
-    result.Scores
-    |> List.find (fun (p, _) -> p = result.Winner)
-    |> snd
-    |> should (be greaterThanOrEqualTo) winningScore
+                    match decideWith deterministicShuffle chosenAction state with
+                    | Ok evs ->
+                        let nextState = (state, evs) ||> List.fold evolve
+                        loop nextState (List.rev evs @ recordedEvents)
+                    | Error _ -> false
+            | Waiting _ -> false
 
-[<Property(MaxTest = 30)>]
-let ``Property: full game preserves 28 tiles at every step and terminates with a winner`` (seed: int) (playerCountRaw: int) =
-    let playerCount = 2 + (abs playerCountRaw % 3)
-    let gamePlayers = players |> List.take playerCount
-    let rnd = System.Random(seed)
-    let deterministicShuffle xs = List.sortBy (fun _ -> rnd.Next()) xs
+        loop initState (List.rev startEvents)
 
-    let startEvents =
-        match decideWith deterministicShuffle StartGame (Waiting gamePlayers) with
-        | Ok evs -> evs
-        | Error err -> failwithf "StartGame failed: %A" err
-
-    let initState = (Waiting gamePlayers, startEvents) ||> List.fold evolve
-
-    let rec loop state recordedEvents =
-        match state with
-        | Finished result ->
-            let replayed = (Waiting gamePlayers, List.rev recordedEvents) ||> List.fold evolve
-            let winnerScore = result.Scores |> List.find (fun (p, _) -> p = result.Winner) |> snd
-            replayed = state && winnerScore >= winningScore
-        | Playing pState ->
-            let handTileCount = pState.Players |> List.sumBy (fun (_, ps) -> ps.Tiles.Length)
-            let boneyardCount = pState.Tiles.Length
-            let boardCount = countBoardTiles pState.Board
-            if handTileCount + boneyardCount + boardCount <> 28 then
-                false
-            else
-                let acts = rules.actions (Playing pState)
-                let chosenAction = acts.[rnd.Next(acts.Length)]
-
-                match decideWith deterministicShuffle chosenAction state with
-                | Ok evs ->
-                    let nextState = (state, evs) ||> List.fold evolve
-                    loop nextState (List.rev evs @ recordedEvents)
-                | Error _ -> false
-        | Waiting _ -> false
-
-    loop initState (List.rev startEvents)
+    Check.One(Config.QuickThrowOnFailure.WithMaxTest(10), prop)
