@@ -209,16 +209,13 @@ let ``playing a tile removes it from the active player's hand and rotates turn``
     let initState =
         Playing
             {
-                Players =
-                    [
-                        p1, { Tiles = [ Tile(6, 6); Tile(0, 0) ]; Score = 0 }
-                        p2, { Tiles = [ Tile(5, 6); Tile(1, 2) ]; Score = 0 }
-                    ]
+                Active = p1, { Tiles = [ Tile(6, 6); Tile(0, 0) ]; Score = 0 }
+                Others = [ p2, { Tiles = [ Tile(5, 6); Tile(1, 2) ]; Score = 0 } ]
                 Board = Empty
                 Tiles = []
             }
 
-    match rules.play (Lead(Tile(6, 6))) initState with
+    match rules.play (Play(Lead(Tile(6, 6)))) initState with
     | Ok(Playing nextState) ->
         nextState.ActivePlayer |> shouldEqual p2
         let p1Ps = nextState.Players |> List.find (fun (p, _) -> p = p1) |> snd
@@ -232,11 +229,8 @@ let ``actionScore matches actual score delta including domino bonus`` () =
 
     let playing =
         {
-            Players =
-                [
-                    p1, { Tiles = [ Tile(5, 5) ]; Score = 10 }
-                    p2, { Tiles = [ Tile(2, 3); Tile(1, 4) ]; Score = 0 }
-                ]
+            Active = p1, { Tiles = [ Tile(5, 5) ]; Score = 10 }
+            Others = [ p2, { Tiles = [ Tile(2, 3); Tile(1, 4) ]; Score = 0 } ]
             Board = Empty
             Tiles = []
         }
@@ -245,7 +239,7 @@ let ``actionScore matches actual score delta including domino bonus`` () =
     // 10 from (5,5) + 10 from p2's remaining pips (2+3+1+4)
     preview |> should equal 20
 
-    match rules.play (Lead(Tile(5, 5))) (Playing playing) with
+    match rules.play (Play(Lead(Tile(5, 5)))) (Playing playing) with
     | Ok(Playing nextState) ->
         let p1Score = nextState.Players |> List.find (fun (p, _) -> p = p1) |> snd |> fun ps -> ps.Score
         (p1Score - 10) |> should equal preview
@@ -258,16 +252,13 @@ let ``player draws from boneyard when unable to play and emits TileDrawn events`
 
     let playing =
         {
-            Players =
-                [
-                    p1, { Tiles = [ Tile(6, 6); Tile(0, 0) ]; Score = 0 }
-                    p2, { Tiles = [ Tile(1, 2) ]; Score = 0 }
-                ]
+            Active = p1, { Tiles = [ Tile(6, 6); Tile(0, 0) ]; Score = 0 }
+            Others = [ p2, { Tiles = [ Tile(1, 2) ]; Score = 0 } ]
             Board = Empty
             Tiles = [ Tile(3, 4); Tile(5, 6) ]
         }
 
-    match decide (Lead(Tile(6, 6))) (Playing playing) with
+    match decide (Play(Lead(Tile(6, 6)))) (Playing playing) with
     | Ok events ->
         events
         |> shouldEqual
@@ -283,21 +274,16 @@ let ``when a tile play leaves all other players with no valid moves and empty bo
     let p1 = players.[0]
     let p2 = players.[1]
 
-    let playerStates =
-        [
-            p1, { Tiles = [ Tile(6, 6) ]; Score = 0 }
-            p2, { Tiles = [ Tile(0, 1) ]; Score = 0 }
-        ]
-
     let initState =
         Playing
             {
-                Players = playerStates
+                Active = p1, { Tiles = [ Tile(6, 6) ]; Score = 0 }
+                Others = [ p2, { Tiles = [ Tile(0, 1) ]; Score = 0 } ]
                 Board = Empty
                 Tiles = []
             }
 
-    let result = initState |> rules.play (Lead(Tile(6, 6)))
+    let result = initState |> rules.play (Play(Lead(Tile(6, 6))))
 
     match result with
     | Ok(Playing nextState) ->

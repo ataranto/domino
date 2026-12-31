@@ -26,7 +26,12 @@ let rec prompt (state: Playing) =
     actions
     |> List.indexed
     |> List.iter (fun (index, action) ->
-        let score = actionScore action state
+        let score =
+            match action with
+            | Play move -> actionScore move state
+            | AddPlayer _
+            | StartGame -> 0
+
         printfn "[%d] [%02d] %A" index score action)
 
     printf "%s Action: " activePlayer.Name
