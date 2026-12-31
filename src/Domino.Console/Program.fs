@@ -61,9 +61,7 @@ let rec run (state: Playing) =
                 printfn "[%03d] %s" score player.Name
 
             let winnerScore =
-                result.Scores
-                |> List.find (fun (p, _) -> p = result.Winner)
-                |> snd
+                result.Scores |> List.find (fun (p, _) -> p = result.Winner) |> snd
 
             printfn "\nWinner: %s with %d points!" result.Winner.Name winnerScore
         | Ok(Waiting _) -> printfn "Unexpected Waiting state"

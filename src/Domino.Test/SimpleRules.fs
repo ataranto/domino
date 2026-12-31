@@ -83,14 +83,17 @@ module Board =
             |> attach (Tile(0, 3)) target
             |> attach (Tile(0, 4)) target
             |> attach (Tile(0, 5)) target
-            |> shouldEqual
-                (Node(
+            |> shouldEqual (
+                Node(
                     target,
-                    [ 0, Node(Tile(0, 4), [ 4, Empty ])
-                      0, Node(Tile(0, 3), [ 3, Empty ])
-                      0, Node(Tile(0, 2), [ 2, Empty ])
-                      0, Node(Tile(0, 1), [ 1, Empty ]) ]
-                ))
+                    [
+                        0, Node(Tile(0, 4), [ 4, Empty ])
+                        0, Node(Tile(0, 3), [ 3, Empty ])
+                        0, Node(Tile(0, 2), [ 2, Empty ])
+                        0, Node(Tile(0, 1), [ 1, Empty ])
+                    ]
+                )
+            )
 
     module score =
         [<Fact>]
@@ -113,9 +116,11 @@ module Board =
         let ``when the spinner is not played first, it is counted correctly`` () =
             let tile = Tile(3, 6)
 
-            [ attach (Tile(6, 6)) tile
-              attach (Tile(2, 6)) (Tile(6, 6))
-              attach (Tile(5, 6)) (Tile(6, 6)) ]
+            [
+                attach (Tile(6, 6)) tile
+                attach (Tile(2, 6)) (Tile(6, 6))
+                attach (Tile(5, 6)) (Tile(6, 6))
+            ]
             |> List.scan (fun tree fn -> fn tree) (tile |> lead)
             |> List.map score
             |> shouldEqual [ 0; 15; 5; 10 ]
@@ -124,9 +129,11 @@ module Board =
         let ``sequence 1 is scored correctly`` () =
             let tile = Tile(3, 6)
 
-            [ attach (Tile(6, 6)) tile
-              attach (Tile(3, 4)) tile
-              attach (Tile(4, 4)) (Tile(3, 4)) ]
+            [
+                attach (Tile(6, 6)) tile
+                attach (Tile(3, 4)) tile
+                attach (Tile(4, 4)) (Tile(3, 4))
+            ]
             |> List.scan (fun board fn -> fn board) (tile |> lead)
             |> List.map score
             |> shouldEqual [ 0; 15; 0; 20 ]
@@ -135,14 +142,16 @@ module Board =
         let ``sequence 2 is scored correctly`` () =
             let tile = Tile(1, 4)
 
-            [ attach (Tile(1, 1)) tile
-              attach (Tile(4, 4)) tile
-              attach (Tile(3, 4)) (Tile(4, 4))
-              attach (Tile(1, 2)) (Tile(1, 1))
-              attach (Tile(1, 5)) (Tile(1, 1))
-              attach (Tile(5, 5)) (Tile(1, 5))
-              attach (Tile(0, 5)) (Tile(5, 5))
-              attach (Tile(1, 3)) (Tile(1, 1)) ]
+            [
+                attach (Tile(1, 1)) tile
+                attach (Tile(4, 4)) tile
+                attach (Tile(3, 4)) (Tile(4, 4))
+                attach (Tile(1, 2)) (Tile(1, 1))
+                attach (Tile(1, 5)) (Tile(1, 1))
+                attach (Tile(5, 5)) (Tile(1, 5))
+                attach (Tile(0, 5)) (Tile(5, 5))
+                attach (Tile(1, 3)) (Tile(1, 1))
+            ]
             |> List.scan (fun board fn -> fn board) (tile |> lead)
             |> List.map score
             |> shouldEqual [ 5; 0; 10; 5; 5; 10; 15; 5; 0 ]
@@ -207,8 +216,20 @@ let ``playing a tile removes it from the active player's hand and rotates turn``
     let initState =
         Playing
             {
-                Active = p1, { Tiles = [ Tile(6, 6); Tile(0, 0) ]; Score = 0 }
-                Others = [ p2, { Tiles = [ Tile(5, 6); Tile(1, 2) ]; Score = 0 } ]
+                Active =
+                    p1,
+                    {
+                        Tiles = [ Tile(6, 6); Tile(0, 0) ]
+                        Score = 0
+                    }
+                Others =
+                    [
+                        p2,
+                        {
+                            Tiles = [ Tile(5, 6); Tile(1, 2) ]
+                            Score = 0
+                        }
+                    ]
                 Board = Empty
                 Tiles = []
             }
@@ -228,7 +249,14 @@ let ``actionScore matches actual score delta including domino bonus`` () =
     let playing =
         {
             Active = p1, { Tiles = [ Tile(5, 5) ]; Score = 10 }
-            Others = [ p2, { Tiles = [ Tile(2, 3); Tile(1, 4) ]; Score = 0 } ]
+            Others =
+                [
+                    p2,
+                    {
+                        Tiles = [ Tile(2, 3); Tile(1, 4) ]
+                        Score = 0
+                    }
+                ]
             Board = Empty
             Tiles = []
         }
@@ -239,7 +267,12 @@ let ``actionScore matches actual score delta including domino bonus`` () =
 
     match rules.play (Play(Lead(Tile(5, 5)))) (Playing playing) with
     | Ok(Playing nextState) ->
-        let p1Score = nextState.Players |> List.find (fun (p, _) -> p = p1) |> snd |> fun ps -> ps.Score
+        let p1Score =
+            nextState.Players
+            |> List.find (fun (p, _) -> p = p1)
+            |> snd
+            |> fun ps -> ps.Score
+
         (p1Score - 10) |> shouldEqual preview
     | other -> failwithf "Unexpected state: %A" other
 
@@ -250,7 +283,12 @@ let ``player draws from boneyard when unable to play and emits TileDrawn events`
 
     let playing =
         {
-            Active = p1, { Tiles = [ Tile(6, 6); Tile(0, 0) ]; Score = 0 }
+            Active =
+                p1,
+                {
+                    Tiles = [ Tile(6, 6); Tile(0, 0) ]
+                    Score = 0
+                }
             Others = [ p2, { Tiles = [ Tile(1, 2) ]; Score = 0 } ]
             Board = Empty
             Tiles = [ Tile(3, 4); Tile(5, 6) ]
@@ -313,14 +351,20 @@ let ``full game preserves 28 tiles at every step and terminates with a winner`` 
             match state with
             | Finished result ->
                 let replayed = (Waiting gamePlayers, List.rev recordedEvents) ||> List.fold evolve
-                let winnerScore = result.Scores |> List.find (fun (p, _) -> p = result.Winner) |> snd
+
+                let winnerScore =
+                    result.Scores |> List.find (fun (p, _) -> p = result.Winner) |> snd
+
                 let allMultiplesOfFive = result.Scores |> List.forall (fun (_, s) -> s % 5 = 0)
                 replayed = state && winnerScore >= winningScore && allMultiplesOfFive
             | Playing pState ->
                 let handTileCount = pState.Players |> List.sumBy (fun (_, ps) -> ps.Tiles.Length)
                 let boneyardCount = pState.Tiles.Length
                 let boardCount = countBoardTiles pState.Board
-                let allMultiplesOfFive = pState.Players |> List.forall (fun (_, ps) -> ps.Score % 5 = 0)
+
+                let allMultiplesOfFive =
+                    pState.Players |> List.forall (fun (_, ps) -> ps.Score % 5 = 0)
+
                 if handTileCount + boneyardCount + boardCount <> 28 || not allMultiplesOfFive then
                     false
                 else

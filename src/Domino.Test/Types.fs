@@ -7,18 +7,15 @@ open Domino
 module ListExtensions =
     [<Fact>]
     let ``removeOne removes only the first matching occurrence`` () =
-        ListExtensions.removeOne 2 [ 1; 2; 3; 2; 4 ]
-        |> shouldEqual [ 1; 3; 2; 4 ]
+        ListExtensions.removeOne 2 [ 1; 2; 3; 2; 4 ] |> shouldEqual [ 1; 3; 2; 4 ]
 
     [<Fact>]
     let ``removeOne returns original list when value is absent`` () =
-        ListExtensions.removeOne 9 [ 1; 2; 3 ]
-        |> shouldEqual [ 1; 2; 3 ]
+        ListExtensions.removeOne 9 [ 1; 2; 3 ] |> shouldEqual [ 1; 2; 3 ]
 
     [<Fact>]
     let ``removeOne returns empty list for empty input`` () =
-        ListExtensions.removeOne 1 []
-        |> shouldEqual ([] : int list)
+        ListExtensions.removeOne 1 [] |> shouldEqual ([]: int list)
 
 module Tile =
     [<Fact>]
@@ -42,9 +39,11 @@ module Tile =
     [<Fact>]
     let ``weight is unique for each tile in a double-six set`` () =
         let allTiles =
-            [ for x in 0..6 do
-                  for y in x..6 do
-                      Tile(x, y) ]
+            [
+                for x in 0..6 do
+                    for y in x..6 do
+                        Tile(x, y)
+            ]
 
         allTiles
         |> List.distinctBy Tile.weight
@@ -54,5 +53,4 @@ module Tile =
 module Tree =
     [<Fact>]
     let ``empty wraps each value with Empty subtree`` () =
-        Tree.empty [ 1; 2; 3 ]
-        |> shouldEqual [ 1, Empty; 2, Empty; 3, Empty ]
+        Tree.empty [ 1; 2; 3 ] |> shouldEqual [ 1, Empty; 2, Empty; 3, Empty ]

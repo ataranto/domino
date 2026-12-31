@@ -58,11 +58,12 @@ let winningScore = 150
 let tiles =
     let maxValue = 6
 
-    set [
-        for x in 0..maxValue do
-            for y in x..maxValue do
-                Tile(x, y)
-    ]
+    set
+        [
+            for x in 0..maxValue do
+                for y in x..maxValue do
+                    Tile(x, y)
+        ]
 
 module Board =
     /// Places the initial tile on an empty board. Doubles become a 4-branch spinner.
@@ -100,11 +101,7 @@ module Board =
             // Once 2 or more branches are attached, only attached branches count.
             let emptyEdges, attachedEdges = List.partition (snd >> (=) Empty) edges
 
-            let countedEmpty =
-                if emptyEdges.Length > 2 then
-                    List.take 2 emptyEdges
-                else
-                    []
+            let countedEmpty = if emptyEdges.Length > 2 then List.take 2 emptyEdges else []
 
             countedEmpty @ attachedEdges |> List.sumBy edgeValue
         | Node(Tile(x, y), [ _, Empty ]) when x = y ->
@@ -223,9 +220,7 @@ let evolve: Evolve =
             | [] -> failwith "Cannot start game with no players"
         | Playing playing, RoundStarted(orderedHands, boneyard) ->
             let scoresByPlayer =
-                playing.Players
-                |> List.map (fun (p, ps) -> p, ps.Score)
-                |> Map.ofList
+                playing.Players |> List.map (fun (p, ps) -> p, ps.Score) |> Map.ofList
 
             let newPlayers =
                 orderedHands
@@ -302,7 +297,12 @@ let evolve: Evolve =
         | Playing _, GameWon result -> Finished result
         | _ -> failwithf "Unexpected event %A in state %A" event state
 
-let private finishRoundEvents shuffleFn (playing: Playing) (winner: Player option) (pointsAwarded: (Player * int) list) =
+let private finishRoundEvents
+    shuffleFn
+    (playing: Playing)
+    (winner: Player option)
+    (pointsAwarded: (Player * int) list)
+    =
     let roundEndEvent = RoundEnded(winner, pointsAwarded)
     let afterRoundEnd = evolve (Playing playing) roundEndEvent
 
@@ -346,14 +346,14 @@ let decideWith (shuffleFn: Tile list -> Tile list) : Decide =
 
                 match evolve (Playing playing) playEvent with
                 | Playing afterPlay ->
-                    let activePs =
-                        afterPlay.Players
-                        |> List.find (fun (p, _) -> p = active)
-                        |> snd
+                    let activePs = afterPlay.Players |> List.find (fun (p, _) -> p = active) |> snd
 
                     if activePs.Tiles.IsEmpty then
                         let roundScore = roundBonus active afterPlay.Players
-                        let endEvents = finishRoundEvents shuffleFn afterPlay (Some active) [ active, roundScore ]
+
+                        let endEvents =
+                            finishRoundEvents shuffleFn afterPlay (Some active) [ active, roundScore ]
+
                         Ok(playEvent :: endEvents)
                     else
                         let rec advanceTurn (currPlaying: Playing) checkedCount accEvents =
@@ -370,7 +370,9 @@ let decideWith (shuffleFn: Tile list -> Tile list) : Decide =
                                 List.rev accEvents @ endEvents
                             else
                                 let candidate = currPlaying.ActivePlayer
-                                let candidateActions = validActionsFor candidate currPlaying.Board currPlaying.Players
+
+                                let candidateActions =
+                                    validActionsFor candidate currPlaying.Board currPlaying.Players
 
                                 if not candidateActions.IsEmpty then
                                     List.rev accEvents
@@ -380,7 +382,8 @@ let decideWith (shuffleFn: Tile list -> Tile list) : Decide =
                                         let drawEvent = TileDrawn(candidate, drawn)
 
                                         match evolve (Playing currPlaying) drawEvent with
-                                        | Playing nextPlaying -> advanceTurn nextPlaying checkedCount (drawEvent :: accEvents)
+                                        | Playing nextPlaying ->
+                                            advanceTurn nextPlaying checkedCount (drawEvent :: accEvents)
                                         | _ -> List.rev (drawEvent :: accEvents)
                                     | [] ->
                                         let passEvent = TurnPassed candidate
